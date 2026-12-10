@@ -62,7 +62,7 @@ def _open_port(snapshot: Snapshot, port: int) -> Iterator[tuple[str, str]]:
             continue
         if any(_allows_port(a, port) for a in rule.allowed):
             ranges = sorted(OPEN_RANGES & set(rule.source_ranges))
-            yield rule.name, f"Firewall rule allows tcp:{port} from {ranges}"
+            yield rule.name, f"Firewall rule allows tcp:{port} from {', '.join(ranges)}"
 
 
 def _fw_ssh(snapshot: Snapshot, now: datetime):
@@ -78,7 +78,7 @@ def _public_buckets(snapshot: Snapshot, now: datetime):
         for binding in bucket.iam_bindings:
             public = PUBLIC_MEMBERS & set(binding.members)
             if public:
-                yield bucket.name, f"{binding.role} granted to {sorted(public)}"
+                yield bucket.name, f"{binding.role} granted to {', '.join(sorted(public))}"
                 break
 
 

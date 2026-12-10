@@ -26,10 +26,22 @@ def make_client(settings: Settings) -> genai.Client:
     return genai.Client(api_key=settings.gemini_api_key)
 
 
-class GeminiEmbedder:
+class _LazyClient:
+    def __init__(self, settings: Settings, client: genai.Client | None):
+        self._settings = settings
+        self._client = client
+
+    @property
+    def client(self) -> genai.Client:
+        if self._client is None:
+            self._client = make_client(self._settings)
+        return self._client
+
+
+class GeminiEmbedder(_LazyClient):
     def __init__(self, settings: Settings, client: genai.Client | None = None):
+        super().__init__(settings, client)
         self.model = settings.embed_model
-        self.client = client or make_client(settings)
 
     def embed(self, texts: list[str], task: Literal["document", "query"]) -> list[list[float]]:
         task_type = "RETRIEVAL_DOCUMENT" if task == "document" else "RETRIEVAL_QUERY"
@@ -78,10 +90,10 @@ def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content
     return system, contents
 
 
-class GeminiChat:
+class GeminiChat(_LazyClient):
     def __init__(self, settings: Settings, client: genai.Client | None = None):
+        super().__init__(settings, client)
         self.model = settings.chat_model
-        self.client = client or make_client(settings)
 
     def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
         system, contents = to_contents(messages)
