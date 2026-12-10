@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- build: resolve dependencies into a virtualenv and fetch the reranker model ---
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
@@ -10,7 +10,7 @@ RUN uv venv /opt/venv && uv pip install --python /opt/venv/bin/python --no-cache
 RUN /opt/venv/bin/python -c "from flashrank import Ranker; [Ranker(model_name=m, cache_dir='/app/models') for m in ('ms-marco-MiniLM-L-12-v2', 'ms-marco-TinyBERT-L-2-v2')]"
 
 # --- runtime: no build tools, non-root, read-only friendly ---
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH PYTHONPATH=/app/src \
     MODELS_DIR=/app/models DATA_DIR=/app/data
