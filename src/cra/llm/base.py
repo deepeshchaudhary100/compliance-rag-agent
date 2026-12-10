@@ -19,6 +19,8 @@ class LLMResponse:
     text: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=dict)
+    # Provider-native message (e.g. Gemini Content) to replay as-is on the next turn.
+    raw: Any = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,7 @@ class Message:
     content: str
     tool_name: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
+    raw: Any = field(default=None, compare=False, repr=False)
 
 
 class LLMClient(Protocol):

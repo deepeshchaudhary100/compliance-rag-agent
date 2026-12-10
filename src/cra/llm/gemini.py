@@ -1,11 +1,13 @@
 """Gemini (Google AI Studio) implementations of the model interfaces."""
 
+import json
 from typing import Literal
 
 from google import genai
 from google.genai import errors, types
 
 from cra.config import Settings
+from cra.llm.base import LLMResponse, Message, ToolCall
 from cra.llm.retry import call_with_retry
 
 EMBED_DIM = 768
@@ -43,3 +45,79 @@ class GeminiEmbedder:
             )
             out.extend(list(e.values) for e in result.embeddings)
         return out
+
+
+def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content]]:
+    """Convert provider-neutral messages into Gemini contents plus the system instruction."""
+    system: str | None = None
+    contents: list[types.Content] = []
+    for m in messages:
+        if m.role == "system":
+            system = m.content
+        elif m.role == "user":
+            contents.append(
+                types.Content(role="user", parts=[types.Part.from_text(text=m.content)])
+            )
+        elif m.role == "assistant":
+            if m.raw is not None:  # keeps thought signatures intact
+                contents.append(m.raw)
+                continue
+            parts = [types.Part.from_text(text=m.content)] if m.content else []
+            parts += [types.Part.from_function_call(name=c.name, args=c.args) for c in m.tool_calls]
+            contents.append(types.Content(role="model", parts=parts))
+        elif m.role == "tool":
+            try:
+                payload = json.loads(m.content)
+            except json.JSONDecodeError:
+                payload = {"result": m.content}
+            part = types.Part.from_function_response(name=m.tool_name or "tool", response=payload)
+            if contents and contents[-1].role == "user" and contents[-1].parts[0].function_response:
+                contents[-1].parts.append(part)  # several tool results from one turn
+            else:
+                contents.append(types.Content(role="user", parts=[part]))
+    return system, contents
+
+
+class GeminiChat:
+    def __init__(self, settings: Settings, client: genai.Client | None = None):
+        self.model = settings.chat_model
+        self.client = client or make_client(settings)
+
+    def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
+        system, contents = to_contents(messages)
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=0.1,
+            tools=[
+                types.Tool(function_declarations=[types.FunctionDeclaration(**t) for t in tools])
+            ]
+            if tools
+            else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+        resp = call_with_retry(
+            lambda: self.client.models.generate_content(
+                model=self.model, contents=contents, config=config
+            ),
+            is_retryable,
+        )
+        candidate = resp.candidates[0] if resp.candidates else None
+        parts = (candidate.content.parts or []) if candidate and candidate.content else []
+        text = "".join(p.text for p in parts if p.text and not p.thought) or None
+        calls = [
+            ToolCall(name=p.function_call.name, args=dict(p.function_call.args or {}))
+            for p in parts
+            if p.function_call
+        ]
+        meta = resp.usage_metadata
+        usage = (
+            {
+                "input_tokens": meta.prompt_token_count or 0,
+                "output_tokens": meta.candidates_token_count or 0,
+            }
+            if meta
+            else {}
+        )
+        return LLMResponse(
+            text=text, tool_calls=calls, usage=usage, raw=candidate.content if candidate else None
+        )
