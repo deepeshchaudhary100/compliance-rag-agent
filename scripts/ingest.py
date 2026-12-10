@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cra.config import get_settings  # noqa: E402
 from cra.corpus.chunk import chunk_document  # noqa: E402
-from cra.corpus.models import load_sources  # noqa: E402
+from cra.corpus.models import load_sources, source_files  # noqa: E402
 from cra.corpus.parse import parse_file  # noqa: E402
 from cra.index.store import IndexStore  # noqa: E402
 from cra.llm.gemini import GeminiEmbedder  # noqa: E402
@@ -18,12 +18,12 @@ def main() -> int:
     settings = get_settings()
     chunks = []
     for source in load_sources(Path("sources.yaml")):
-        files = sorted(settings.raw_dir.glob(f"{source.id}*"))
-        if not files:
-            print(f"[warn] no files for {source.id}; run make fetch (or download it manually)")
-            continue
-        for path in files:
-            chunks.extend(chunk_document(source, parse_file(path)))
+        counters: dict = {}
+        for path, url in source_files(settings.raw_dir, source):
+            if not path.exists():
+                print(f"[warn] missing {path}; run make fetch (or download it manually)")
+                continue
+            chunks.extend(chunk_document(source, parse_file(path), url=url, counters=counters))
     if not chunks:
         print("[error] nothing to index")
         return 1

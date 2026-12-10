@@ -1,7 +1,6 @@
 """Split documents into chunks that keep their control ID and section heading."""
 
 import re
-from collections import defaultdict
 
 from cra.corpus.models import Chunk, Source
 
@@ -45,8 +44,14 @@ def _windows(text: str, max_chars: int, overlap: int) -> list[str]:
 
 
 def chunk_document(
-    source: Source, text: str, max_chars: int = 1500, overlap: int = 200
+    source: Source,
+    text: str,
+    max_chars: int = 1500,
+    overlap: int = 200,
+    url: str | None = None,
+    counters: dict[str | None, int] | None = None,
 ) -> list[Chunk]:
+    """Pass the same `counters` dict for every file of one source so chunk IDs stay unique."""
     match = _heading_matcher(source)
     sections: list[tuple[str | None, str, list[str]]] = []
     preamble: list[str] = []
@@ -65,7 +70,7 @@ def chunk_document(
     if not sections:  # no headings at all: treat the whole text as one section
         sections = [(None, source.name, preamble)]
 
-    counters: dict[str | None, int] = defaultdict(int)
+    counters = counters if counters is not None else {}
     chunks: list[Chunk] = []
     for control_id, heading, lines in sections:
         body = "\n".join(lines).strip()
@@ -73,8 +78,8 @@ def chunk_document(
             continue
         for i, piece in enumerate(_windows(body, max_chars, overlap)):
             text_out = piece if i == 0 else f"{lines[0].strip()}\n{piece}"
-            n = counters[control_id]
-            counters[control_id] += 1
+            n = counters.get(control_id, 0)
+            counters[control_id] = n + 1
             chunks.append(
                 Chunk(
                     id=f"{source.id}:{control_id or 'sec'}:{n}",
@@ -82,7 +87,7 @@ def chunk_document(
                     control_id=control_id,
                     section=heading,
                     text=text_out,
-                    url=source.url,
+                    url=url or source.url,
                 )
             )
     return chunks

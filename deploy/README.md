@@ -32,7 +32,7 @@ The script installs Docker, opens 80/443 in the host firewall (Oracle images blo
 Edit `/opt/cra/.env` on the VM (never commit it):
 
 - `GEMINI_API_KEY`: from Google AI Studio.
-- `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD`: protect the demo so the free key is not drained.
+- `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD`: protect the demo so the free key is not drained. Without them the API answers 401 (keep `ALLOW_ANONYMOUS=false` on the server).
 - `DOMAIN`: a domain name pointing at the VM for automatic HTTPS; leave empty for plain HTTP on the IP.
 
 ## 5. Start, fetch, index

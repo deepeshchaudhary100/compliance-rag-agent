@@ -1,11 +1,11 @@
 """GCP configuration snapshot: a subset of what Cloud Asset Inventory exports."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 class SnapshotError(ValueError):
@@ -46,8 +46,16 @@ class ServiceAccountKey(BaseModel):
     key_type: Literal["USER_MANAGED", "SYSTEM_MANAGED"]
     valid_after: datetime
 
+    @field_validator("valid_after")
+    @classmethod
+    def _assume_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
 
 class Snapshot(BaseModel):
+    # Unknown top-level keys (typos, camelCase exports) must not pass as a clean audit.
+    model_config = ConfigDict(extra="forbid")
+
     project_id: str = "unknown-project"
     firewall_rules: list[FirewallRule] = []
     project_iam: list[IamBinding] = []

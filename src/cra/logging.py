@@ -9,7 +9,7 @@ request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 
 def _add_request_id(_, __, event_dict):
-    event_dict["request_id"] = request_id_var.get()
+    event_dict.setdefault("request_id", request_id_var.get())
     return event_dict
 
 

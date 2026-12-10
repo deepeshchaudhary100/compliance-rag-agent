@@ -3,6 +3,7 @@
 import json
 from typing import Literal
 
+import httpx
 from google import genai
 from google.genai import errors, types
 
@@ -17,13 +18,18 @@ _BATCH = 100
 def is_retryable(exc: Exception) -> bool:
     if isinstance(exc, errors.APIError):
         return exc.code in {429, 500, 502, 503, 504}
-    return isinstance(exc, TimeoutError | ConnectionError)
+    return isinstance(
+        exc, TimeoutError | ConnectionError | httpx.TimeoutException | httpx.TransportError
+    )
 
 
 def make_client(settings: Settings) -> genai.Client:
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is not set")
-    return genai.Client(api_key=settings.gemini_api_key)
+    # Timeout in milliseconds; the SDK default is no timeout at all.
+    return genai.Client(
+        api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=30_000)
+    )
 
 
 class _LazyClient:

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     models_dir: Path = Path("data/models")
     basic_auth_user: str | None = None
     basic_auth_password: str | None = None
+    # Without basic auth the API refuses requests unless this is explicitly true (local use).
+    allow_anonymous: bool = False
     rate_limit: str = "20/minute"
     retrieval_mode: RetrievalMode = "hybrid_rerank"
 

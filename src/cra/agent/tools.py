@@ -19,7 +19,6 @@ AUDIT_GCP = {
         "Run the deterministic misconfiguration rules over the attached GCP snapshot. "
         "Returns findings with rule IDs, resources and mapped control IDs."
     ),
-    "parameters": {"type": "object", "properties": {}},
 }
 
 PROPOSE_FIX = {

@@ -2,9 +2,9 @@
 
 ```mermaid
 flowchart LR
-  user([Browser]) -->|HTTPS, basic auth| caddy[Caddy]
+  user([Browser]) -->|HTTP, or HTTPS when DOMAIN is set| caddy[Caddy]
   subgraph vm[Oracle Cloud VM, Docker Compose]
-    caddy --> api[FastAPI<br/>rate limit, request ID, JSON logs]
+    caddy --> api[FastAPI<br/>basic auth, rate limit, request ID, JSON logs]
     api --> agent[Agent loop<br/>citation check]
     agent -->|search_controls| retr[Hybrid retriever]
     retr --> bm25[(BM25)]
@@ -25,9 +25,9 @@ flowchart LR
 
 ## Request flow (chat)
 1. The UI posts a question (and optionally the demo or an uploaded snapshot) to `/api/chat`.
-2. The agent sends the question to Gemini with the tool schemas. Gemini calls `search_controls`, and `audit_gcp` / `propose_fix` when a snapshot is attached.
+2. If a snapshot is attached, the audit rules run first and the findings are added to the prompt as data. The agent sends the question to Gemini with the tool schemas; Gemini calls `search_controls`, and `audit_gcp` / `propose_fix` when a snapshot is attached.
 3. Every tool call and model call is timed and recorded in a trace, logged with the request ID.
-4. The answer keeps only citations to chunks retrieved in this request. No valid citation means "I don't know based on the indexed sources." Any audit finding the model left out is appended.
+4. The answer keeps only citations to chunks retrieved in this request (grouped citations are split and checked one by one). Text with no valid citation that is not about the findings becomes "I don't know based on the indexed sources." Any finding (rule and resource) the model left out is appended.
 
 ## Why these pieces
 See the ADRs in `docs/adr/`.

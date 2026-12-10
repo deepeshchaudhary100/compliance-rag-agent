@@ -35,7 +35,7 @@ class FakeAgent:
 
 
 def _client(agent=None, ready=True, **settings):
-    s = Settings(_env_file=None, **settings)
+    s = Settings(_env_file=None, **{"allow_anonymous": True, **settings})
     agent = agent or FakeAgent()
     return TestClient(create_app(settings=s, store=FakeStore(ready), agent_factory=lambda: agent))
 

@@ -30,6 +30,10 @@ DEMO_SNAPSHOT = Path(__file__).resolve().parents[3] / "samples" / "gcp_snapshot_
 MAX_UPLOAD = 2 * 1024 * 1024
 RATE_LIMITED = "The model is rate-limited, try again in a minute"
 NOT_READY = "Index not built; run make ingest"
+AUTH_NOT_CONFIGURED = (
+    "Authentication is not configured: set BASIC_AUTH_USER and BASIC_AUTH_PASSWORD, "
+    "or ALLOW_ANONYMOUS=true for local use"
+)
 
 log = get_logger("cra.api")
 
@@ -68,7 +72,13 @@ def create_app(
 
         agent_factory = lru_cache(maxsize=1)(lambda: build_agent(settings, store))
 
-    app = FastAPI(title="Compliance RAG Agent", version="0.1.0")
+    app = FastAPI(
+        title="Compliance RAG Agent",
+        version="0.1.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     limiter = Limiter(key_func=get_remote_address)
     app.state.limiter = limiter
     basic = HTTPBasic(auto_error=False)
@@ -76,7 +86,9 @@ def create_app(
     def require_auth(creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]) -> None:
         user, password = settings.basic_auth_user, settings.basic_auth_password
         if not (user and password):
-            return
+            if settings.allow_anonymous:
+                return
+            raise HTTPException(401, AUTH_NOT_CONFIGURED)
         ok = creds is not None and (
             secrets.compare_digest(creds.username.encode(), user.encode())
             & secrets.compare_digest(creds.password.encode(), password.encode())
@@ -91,18 +103,24 @@ def create_app(
         started = time.perf_counter()
         try:
             response = await call_next(request)
+        except Exception:
+            log.exception("unhandled_error", request_id=rid, path=request.url.path)
+            response = JSONResponse(
+                {"detail": "Internal error", "request_id": rid}, status_code=500
+            )
+        try:
+            response.headers["X-Request-ID"] = rid
+            log.info(
+                "request",
+                request_id=rid,
+                method=request.method,
+                path=request.url.path,
+                status=response.status_code,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+            )
+            return response
         finally:
             request_id_var.reset(token)
-        response.headers["X-Request-ID"] = rid
-        log.info(
-            "request",
-            request_id=rid,
-            method=request.method,
-            path=request.url.path,
-            status=response.status_code,
-            duration_ms=int((time.perf_counter() - started) * 1000),
-        )
-        return response
 
     @app.exception_handler(RateLimitExceeded)
     async def rate_limited(request: Request, exc: RateLimitExceeded):
