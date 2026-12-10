@@ -20,7 +20,9 @@ def build_agent(settings: Settings, store: IndexStore | None = None) -> Agent:
     reranker = None
     if settings.retrieval_mode == "hybrid_rerank":
         try:
-            reranker = FlashrankReranker(cache_dir=str(settings.models_dir))
+            reranker = FlashrankReranker(
+                model=settings.rerank_model, cache_dir=str(settings.models_dir)
+            )
         except Exception as exc:  # model download blocked or not cached
             log.warning("reranker_load_failed", error=str(exc))
     retriever = HybridRetriever(store or build_store(settings), reranker)

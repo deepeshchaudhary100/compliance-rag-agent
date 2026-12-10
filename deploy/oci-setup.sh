@@ -9,6 +9,17 @@ REPO_RAW=https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-ag
 . /etc/os-release
 echo "Detected: $PRETTY_NAME ($(uname -m))"
 
+# 0. Swap: headroom for ingest and the Python app; 4 GB on 1 GB VMs (E2.1.Micro), else 2 GB.
+mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+swap_gb=$(( mem_mb < 2000 ? 4 : 2 ))
+if ! swapon --show | grep -q /swapfile; then
+  sudo fallocate -l "${swap_gb}G" /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=$(( swap_gb * 1024 ))
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+  sudo swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+fi
+
 # 1. Docker engine + compose plugin from the distro / Docker's own repo.
 if ! command -v docker >/dev/null; then
   if [[ "$ID" == "ubuntu" ]]; then
@@ -47,14 +58,13 @@ chmod 600 .env
 # The container runs as uid 10001; let it write the index.
 sudo chown -R 10001:10001 "$APP_DIR/data"
 
-# 4. Lower memory on 1 GB machines: skip the reranker.
-mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+# 4. 1 GB machines: keep reranking on with the small TinyBERT model (~4 MB) instead of MiniLM.
 if (( mem_mb < 2000 )); then
-  grep -q '^RETRIEVAL_MODE=' .env && sed -i 's/^RETRIEVAL_MODE=.*/RETRIEVAL_MODE=hybrid/' .env \
-    || echo 'RETRIEVAL_MODE=hybrid' >> .env
+  grep -q '^RERANK_MODEL=' .env && sed -i 's/^RERANK_MODEL=.*/RERANK_MODEL=ms-marco-TinyBERT-L-2-v2/' .env \
+    || echo 'RERANK_MODEL=ms-marco-TinyBERT-L-2-v2' >> .env
   grep -q '^APP_MEM_LIMIT=' .env && sed -i 's/^APP_MEM_LIMIT=.*/APP_MEM_LIMIT=700m/' .env \
     || echo 'APP_MEM_LIMIT=700m' >> .env
-  echo "Low memory (${mem_mb} MB): reranker off, app limited to 700 MB."
+  echo "Low memory (${mem_mb} MB): small TinyBERT reranker, app limited to 700 MB."
 fi
 
 # 5. Pull-based updates: the VM fetches new images itself; CI never needs SSH access.
