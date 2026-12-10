@@ -1,6 +1,8 @@
 # Compliance and Cloud-Security RAG Agent: Design
 
-Date: 2026-12-11. Status: draft, waiting for Deepesh's approval.
+Date: 2026-12-11. Status: approved by Deepesh on 2026-12-11, including the additions from the hiring-signal research (hybrid retrieval, ablation, split metrics, tracing, injection tests).
+
+Audience note: Deepesh targets SRE and senior cloud roles, so deployment, IaC and observability carry as much weight as RAG depth.
 
 ## Intent and why
 
@@ -59,8 +61,11 @@ GCP configuration source:
   - `search_controls(query)`: retrieval with citations.
   - `audit_gcp(snapshot)`: read-only rule checks over the snapshot, each rule linked to a control ID.
   - `propose_fix(finding)`: returns a Terraform diff as text.
-- Guardrails: the agent must cite or say it does not know; `propose_fix` output is text only; no tool has write access anywhere.
-- Evaluation: a golden set of about 40 questions with expected controls, plus the sample project's known misconfigurations. Report retrieval hit rate, whether cited text supports the answer, and detection recall. Run in CI.
+- Retrieval: hybrid. BM25 (exact control IDs such as "Requirement 1.3.2") plus dense embeddings, fused with reciprocal rank fusion, then an optional reranker. Each stage can be switched off so an ablation can compare them.
+- Guardrails: the agent must cite or say it does not know; `propose_fix` output is text only; no tool has write access anywhere. Snapshot content is treated as data, never as instructions.
+- Evaluation: a golden set of about 40 questions with expected controls, plus the sample project's known misconfigurations. Retrieval and generation are measured separately: context recall@k and MRR for retrieval; faithfulness (cited text supports the answer) and citation accuracy for generation; detection recall and precision for the audit. A small prompt-injection set (3-4 cases hidden in snapshot fields). An ablation table (dense only, hybrid, hybrid + rerank) goes in the README. Runs in CI.
+- Observability: structured JSON logs with a request ID, per-stage latency and token counts, and a trace view per request. Fits the SRE story.
+- Write-ups: short ADRs for the main choices and a "what broke" section in the README.
 - Deployment: Docker Compose on the OCI VM; open ports 80/443 in the VCN security list; reverse proxy with TLS if a domain is available, otherwise HTTP behind basic auth; per-IP rate limiting so the free API key is not drained. Secrets in an env file on the VM, never in the repo.
 - Repo: GitHub Actions for lint, tests, eval, and image build; README with architecture diagram, eval table and demo GIF.
 
