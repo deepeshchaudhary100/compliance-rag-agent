@@ -29,7 +29,7 @@ The script:
 - installs Docker;
 - opens 80/443 in the host firewall (Oracle images block them by default);
 - creates `/opt/cra` with the compose file, Caddyfile and an `.env`;
-- adds a 2 GB swap file, and turns the reranker off on machines with less than 2 GB of RAM (such as the Always Free E2.1.Micro);
+- adds swap (4 GB on 1 GB VMs, 2 GB otherwise), and turns the reranker off on machines with less than 2 GB of RAM (such as the Always Free E2.1.Micro). An Always Free Ampere A1 VM (2 OCPU, 12 GB is plenty) keeps the reranker on;
 - installs `cra-update.timer`, which pulls new images from GHCR every 5 minutes. CI never needs SSH access (see `docs/adr/0005-pull-based-deploy.md`).
 
 ## 4. Secrets

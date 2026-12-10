@@ -9,9 +9,11 @@ REPO_RAW=https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-ag
 . /etc/os-release
 echo "Detected: $PRETTY_NAME ($(uname -m))"
 
-# 0. Swap: a 1 GB VM (E2.1.Micro) needs headroom for ingest and the Python app.
+# 0. Swap: headroom for ingest and the Python app; 4 GB on 1 GB VMs (E2.1.Micro), else 2 GB.
+mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+swap_gb=$(( mem_mb < 2000 ? 4 : 2 ))
 if ! swapon --show | grep -q /swapfile; then
-  sudo fallocate -l 2G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=2048
+  sudo fallocate -l "${swap_gb}G" /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=$(( swap_gb * 1024 ))
   sudo chmod 600 /swapfile
   sudo mkswap /swapfile
   sudo swapon /swapfile
@@ -56,8 +58,8 @@ chmod 600 .env
 # The container runs as uid 10001; let it write the index.
 sudo chown -R 10001:10001 "$APP_DIR/data"
 
-# 4. Lower memory on 1 GB machines: skip the reranker.
-mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+# 4. Lower memory on 1 GB machines: skip the reranker (swap keeps the app alive, but a
+#    cross-encoder on swap is too slow). Use an Ampere A1 VM to keep the reranker on.
 if (( mem_mb < 2000 )); then
   grep -q '^RETRIEVAL_MODE=' .env && sed -i 's/^RETRIEVAL_MODE=.*/RETRIEVAL_MODE=hybrid/' .env \
     || echo 'RETRIEVAL_MODE=hybrid' >> .env
