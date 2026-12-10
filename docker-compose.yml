@@ -1,0 +1,31 @@
+services:
+  app:
+    image: ghcr.io/deepeshchaudhary100/compliance-rag-agent:${IMAGE_TAG:-latest}
+    build: .
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    mem_limit: ${APP_MEM_LIMIT:-1g}
+    restart: unless-stopped
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # A domain name gets automatic HTTPS; empty means plain HTTP on port 80.
+      SITE_ADDRESS: ${DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

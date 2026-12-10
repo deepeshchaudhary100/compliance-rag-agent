@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
 
         settings = get_settings()
         store = build_store(settings)
-        reranker = FlashrankReranker(cache_dir=str(settings.data_dir / "models"))
+        reranker = FlashrankReranker(cache_dir=str(settings.models_dir))
         llm = judge = GeminiChat(settings)
     retriever = HybridRetriever(store, reranker)
 

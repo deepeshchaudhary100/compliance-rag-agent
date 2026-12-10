@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     chat_model: str = "gemini-2.5-flash"
     embed_model: str = "gemini-embedding-001"
     data_dir: Path = Path("data")
+    models_dir: Path = Path("data/models")
     basic_auth_user: str | None = None
     basic_auth_password: str | None = None
     rate_limit: str = "20/minute"
