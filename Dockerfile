@@ -7,7 +7,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 COPY pyproject.toml ./
 RUN uv venv /opt/venv && uv pip install --python /opt/venv/bin/python --no-cache -r pyproject.toml
-RUN /opt/venv/bin/python -c "from flashrank import Ranker; Ranker(model_name='ms-marco-MiniLM-L-12-v2', cache_dir='/app/models')"
+RUN /opt/venv/bin/python -c "from flashrank import Ranker; [Ranker(model_name=m, cache_dir='/app/models') for m in ('ms-marco-MiniLM-L-12-v2', 'ms-marco-TinyBERT-L-2-v2')]"
 
 # --- runtime: no build tools, non-root, read-only friendly ---
 FROM python:3.12-slim AS runtime

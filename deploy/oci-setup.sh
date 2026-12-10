@@ -58,14 +58,13 @@ chmod 600 .env
 # The container runs as uid 10001; let it write the index.
 sudo chown -R 10001:10001 "$APP_DIR/data"
 
-# 4. Lower memory on 1 GB machines: skip the reranker (swap keeps the app alive, but a
-#    cross-encoder on swap is too slow). Use an Ampere A1 VM to keep the reranker on.
+# 4. 1 GB machines: keep reranking on with the small TinyBERT model (~4 MB) instead of MiniLM.
 if (( mem_mb < 2000 )); then
-  grep -q '^RETRIEVAL_MODE=' .env && sed -i 's/^RETRIEVAL_MODE=.*/RETRIEVAL_MODE=hybrid/' .env \
-    || echo 'RETRIEVAL_MODE=hybrid' >> .env
+  grep -q '^RERANK_MODEL=' .env && sed -i 's/^RERANK_MODEL=.*/RERANK_MODEL=ms-marco-TinyBERT-L-2-v2/' .env \
+    || echo 'RERANK_MODEL=ms-marco-TinyBERT-L-2-v2' >> .env
   grep -q '^APP_MEM_LIMIT=' .env && sed -i 's/^APP_MEM_LIMIT=.*/APP_MEM_LIMIT=700m/' .env \
     || echo 'APP_MEM_LIMIT=700m' >> .env
-  echo "Low memory (${mem_mb} MB): reranker off, app limited to 700 MB."
+  echo "Low memory (${mem_mb} MB): small TinyBERT reranker, app limited to 700 MB."
 fi
 
 # 5. Pull-based updates: the VM fetches new images itself; CI never needs SSH access.

@@ -23,3 +23,22 @@ def test_models_dir_default_and_override(monkeypatch):
     assert Settings(_env_file=None).models_dir == Path("data/models")
     monkeypatch.setenv("MODELS_DIR", "/app/models")
     assert Settings(_env_file=None).models_dir == Path("/app/models")
+
+
+def test_rerank_model_setting_reaches_reranker(monkeypatch):
+    import cra.agent.factory as factory
+
+    seen = {}
+
+    class Spy:
+        def __init__(self, model, cache_dir):
+            seen["model"] = model
+
+        def rerank(self, query, chunks):
+            return []
+
+    monkeypatch.setattr(factory, "FlashrankReranker", Spy)
+    s = Settings(_env_file=None, rerank_model="ms-marco-TinyBERT-L-2-v2")
+    factory.build_agent(s, store=object())
+    assert seen["model"] == "ms-marco-TinyBERT-L-2-v2"
+    assert Settings(_env_file=None).rerank_model == "ms-marco-MiniLM-L-12-v2"

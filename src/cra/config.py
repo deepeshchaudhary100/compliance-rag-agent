@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     allow_anonymous: bool = False
     rate_limit: str = "20/minute"
     retrieval_mode: RetrievalMode = "hybrid_rerank"
+    # TinyBERT (ms-marco-TinyBERT-L-2-v2, ~4 MB) suits 1 GB VMs; MiniLM is more accurate.
+    rerank_model: str = "ms-marco-MiniLM-L-12-v2"
 
     @property
     def index_dir(self) -> Path:
