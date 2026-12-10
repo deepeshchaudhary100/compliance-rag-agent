@@ -27,9 +27,20 @@ Results with the real model and index will be published in `eval/results.md` aft
 
 ## Architecture
 
-See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, and no standard text in the repo.
+See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, no standard text in the repo, and pull-based deployment.
 
-Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), ChromaDB, rank-bm25, flashrank, structlog, Docker Compose, Caddy, GitHub Actions (multi-arch image to GHCR), Oracle Cloud VM.
+Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), ChromaDB, rank-bm25, flashrank, structlog, Docker Compose, Caddy, GitHub Actions (tests, pip-audit, Trivy, multi-arch image to GHCR), systemd pull-based deploys on an Oracle Cloud VM.
+
+## Security and operations
+
+The details are in [`SECURITY.md`](SECURITY.md). In short:
+- Fail-closed basic auth, with failed logins throttled.
+- Per-IP rate limits and request size caps.
+- A strict Content-Security-Policy.
+- A multi-stage, non-root, read-only container with all capabilities dropped.
+- `pip-audit` and Trivy in CI, plus Dependabot.
+- Pull-based deploys, so CI never holds SSH keys.
+- Accepted risks are documented, with the reason each does not apply.
 
 ## Quick start
 
@@ -77,4 +88,8 @@ No standard or regulation text is stored in this repository. `sources.yaml` list
 
 - The audit reads a snapshot, not a live GCP project; a live mode would build the same snapshot from Cloud Asset Inventory.
 - Five rules only. Control mappings should be reviewed by an assessor before any real use.
-- Free-tier Gemini rate limits apply; the API returns 503 with a clear message when the model is rate-limited.
+- Free-tier Gemini rate limits apply per Google Cloud project; the API returns 503 with a clear message (per-minute or daily quota). Ingest caches embeddings, so a run interrupted by the quota resumes where it stopped.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).

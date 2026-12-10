@@ -26,8 +26,8 @@ fi
 # 2. Host firewall: Oracle images block 80/443 even when the VCN allows them.
 if [[ "$ID" == "ubuntu" ]]; then
   for port in 80 443; do
-    sudo iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null \
-      || sudo iptables -I INPUT 5 -p tcp -m state --state NEW --dport "$port" -j ACCEPT
+    rule=(INPUT -p tcp -m state --state NEW --dport "$port" -j ACCEPT)
+    sudo iptables -C "${rule[@]}" 2>/dev/null || sudo iptables -I INPUT 5 "${rule[@]:1}"
   done
   sudo apt-get install -y iptables-persistent >/dev/null
   sudo netfilter-persistent save
@@ -57,6 +57,13 @@ if (( mem_mb < 2000 )); then
   echo "Low memory (${mem_mb} MB): reranker off, app limited to 700 MB."
 fi
 
+# 5. Pull-based updates: the VM fetches new images itself; CI never needs SSH access.
+for unit in cra-update.service cra-update.timer; do
+  sudo curl -fsSLo "/etc/systemd/system/$unit" "$REPO_RAW/deploy/systemd/$unit"
+done
+sudo systemctl daemon-reload
+sudo systemctl enable --now cra-update.timer
+
 cat <<MSG
 
 Next steps (see deploy/README.md):
@@ -66,4 +73,5 @@ Next steps (see deploy/README.md):
   4. docker compose run --rm app python scripts/fetch_corpus.py
      docker compose run --rm app python scripts/ingest.py
   5. curl -s http://localhost/healthz   -> "index_ready": true
+  New images from CI are picked up automatically within ~5 minutes (cra-update.timer).
 MSG

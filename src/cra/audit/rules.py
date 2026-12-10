@@ -45,7 +45,7 @@ RULES: dict[str, RuleMeta] = {
 
 
 def _allows_port(allowed: Allowed, port: int) -> bool:
-    if allowed.protocol not in {"tcp", "all"}:
+    if allowed.protocol.lower() not in {"tcp", "6", "all"}:  # GCP also accepts IANA number 6
         return False
     if not allowed.ports:
         return True

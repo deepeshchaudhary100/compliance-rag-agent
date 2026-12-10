@@ -4,6 +4,7 @@ import json
 import secrets
 import time
 import uuid
+from collections import defaultdict, deque
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -29,6 +30,9 @@ STATIC = Path(__file__).parent / "static"
 DEMO_SNAPSHOT = Path(__file__).resolve().parents[3] / "samples" / "gcp_snapshot_demo.json"
 MAX_UPLOAD = 2 * 1024 * 1024
 RATE_LIMITED = "The model is rate-limited, try again in a minute"
+DAILY_QUOTA = "The model's free daily quota is used up; try again tomorrow"
+MAX_FAILED_LOGINS = 10
+FAILED_LOGIN_WINDOW = 300  # seconds
 NOT_READY = "Index not built; run make ingest"
 AUTH_NOT_CONFIGURED = (
     "Authentication is not configured: set BASIC_AUTH_USER and BASIC_AUTH_PASSWORD, "
@@ -82,18 +86,28 @@ def create_app(
     limiter = Limiter(key_func=get_remote_address)
     app.state.limiter = limiter
     basic = HTTPBasic(auto_error=False)
+    failed_logins: dict[str, deque[float]] = defaultdict(deque)
 
-    def require_auth(creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]) -> None:
+    def require_auth(
+        request: Request, creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]
+    ) -> None:
         user, password = settings.basic_auth_user, settings.basic_auth_password
         if not (user and password):
             if settings.allow_anonymous:
                 return
             raise HTTPException(401, AUTH_NOT_CONFIGURED)
+        ip = get_remote_address(request)
+        recent = failed_logins[ip]
+        while recent and recent[0] < time.monotonic() - FAILED_LOGIN_WINDOW:
+            recent.popleft()
+        if len(recent) >= MAX_FAILED_LOGINS:
+            raise HTTPException(429, "Too many failed logins, try again later.")
         ok = creds is not None and (
             secrets.compare_digest(creds.username.encode(), user.encode())
             & secrets.compare_digest(creds.password.encode(), password.encode())
         )
         if not ok:
+            recent.append(time.monotonic())
             raise HTTPException(401, "Authentication required", {"WWW-Authenticate": "Basic"})
 
     @app.middleware("http")
@@ -141,7 +155,10 @@ def create_app(
             raise HTTPException(503, NOT_READY)
         snapshot = None
         if body.snapshot is not None:
-            snapshot = _parse(json.dumps(body.snapshot))
+            raw = json.dumps(body.snapshot)
+            if len(raw) > MAX_UPLOAD:
+                raise HTTPException(413, "Snapshot is larger than 2 MB")
+            snapshot = _parse(raw)
         elif body.use_demo_snapshot:
             snapshot = _demo()
         rid = request_id_var.get()
@@ -149,7 +166,8 @@ def create_app(
             answer = agent_factory().run(body.question, snapshot=snapshot)
         except LLMUnavailable as exc:
             log.warning("llm_unavailable", request_id=rid, error=str(exc))
-            raise HTTPException(503, RATE_LIMITED) from exc
+            daily = "perday" in str(exc).lower().replace(" ", "")
+            raise HTTPException(503, DAILY_QUOTA if daily else RATE_LIMITED) from exc
         log.info("agent_trace", request_id=rid, trace=answer.trace)
         return {**answer.model_dump(), "request_id": rid}
 

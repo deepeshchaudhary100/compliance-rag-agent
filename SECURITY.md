@@ -1,0 +1,24 @@
+# Security
+
+## Reporting a vulnerability
+
+Please open a private security advisory on this repository (Security → Advisories → Report a vulnerability) rather than a public issue.
+
+## Design
+
+- **Read-only by construction.** No tool writes to any cloud. Terraform fixes are text drafts; snapshot strings are escaped before they are placed in HCL.
+- **Findings come from code.** Audit rules are deterministic Python. The model receives findings as data, and the agent re-appends any finding its answer omits, so prompt injection inside a snapshot cannot hide a finding.
+- **Citations are verified.** Only chunks retrieved in the same request can be cited; other citation markers are removed.
+- **Fail-closed API.** Without `BASIC_AUTH_USER`/`BASIC_AUTH_PASSWORD` the API answers 401 unless `ALLOW_ANONYMOUS=true`. Failed logins are throttled per IP (10 per 5 minutes), requests are rate-limited per IP, and OpenAPI docs pages are disabled.
+- **Request limits.** Snapshots are capped at 2 MB in the app and 3 MB at the proxy.
+- **UI.** All model and snapshot text is rendered with `textContent`. Caddy sends a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`.
+- **Container.** Multi-stage image, non-root user (uid 10001), read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, PID and memory limits.
+- **Supply chain.** CI runs `pip-audit` and a Trivy image scan (fails on fixable critical CVEs) before publishing a multi-arch image; Dependabot keeps actions, Python packages and the base image current.
+- **Deployment.** The VM pulls new images itself (systemd timer); CI holds no SSH keys or server credentials. SSH on the VM stays restricted to the owner's IP.
+- **Secrets.** Only in `.env` on the server (mode 600). Never in the repository or CI.
+
+## Accepted risks
+
+| ID | Package | Why it does not apply | Review |
+|---|---|---|---|
+| PYSEC-2026-311, PYSEC-2026-3813, PYSEC-2026-3814, PYSEC-2026-3815 | chromadb 1.5.9 (latest at time of writing; no fixed version) | All four are in Chroma's HTTP server (`/api/v2` endpoints, RBAC provider). This app uses Chroma as an embedded library (`PersistentClient`) and exposes no Chroma server. | Upgrade when a fixed release exists; Dependabot will propose it. |

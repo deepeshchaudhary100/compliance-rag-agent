@@ -60,6 +60,8 @@ class GeminiEmbedder(_LazyClient):
                     model=self.model, contents=b, config=config
                 ),
                 is_retryable,
+                attempts=6,  # 5, 10, 20, 40, 80 s: rides out per-minute free-tier quotas
+                base_delay=5.0,
             )
             out.extend(list(e.values) for e in result.embeddings)
         return out

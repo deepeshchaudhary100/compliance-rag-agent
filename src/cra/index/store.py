@@ -1,7 +1,13 @@
-"""Persistent dense (Chroma) and keyword (BM25) indexes over the same chunks."""
+"""Persistent dense (Chroma) and keyword (BM25) indexes over the same chunks.
 
+Build is safe to interrupt: chunks.jsonl (the "ready" marker) is removed first and
+written last, and embeddings are cached on disk so a rerun only embeds new text.
+"""
+
+import hashlib
 import json
 import re
+import threading
 from pathlib import Path
 
 import chromadb
@@ -13,6 +19,7 @@ from cra.llm.base import Embedder
 
 _COLLECTION = "chunks"
 _TOKEN = re.compile(r"[a-z0-9]+(?:[.\-][a-z0-9]+)*")
+_EMBED_BATCH = 100
 
 
 def tokenize(text: str) -> list[str]:
@@ -20,11 +27,17 @@ def tokenize(text: str) -> list[str]:
     return _TOKEN.findall(text.lower())
 
 
+def _embedder_id(embedder: Embedder) -> str:
+    return f"{type(embedder).__name__}:{getattr(embedder, 'model', '')}"
+
+
 class IndexStore:
     def __init__(self, path: Path, embedder: Embedder):
         self.path = Path(path)
         self.embedder = embedder
-        self._chunks: dict[str, Chunk] | None = None
+        self._lock = threading.Lock()
+        self._loaded_mtime: int | None = None
+        self._chunks: dict[str, Chunk] = {}
         self._bm25: BM25Okapi | None = None
         self._bm25_ids: list[str] = []
         self._client = None
@@ -32,6 +45,10 @@ class IndexStore:
     @property
     def _chunks_file(self) -> Path:
         return self.path / "chunks.jsonl"
+
+    @property
+    def _cache_file(self) -> Path:
+        return self.path / "embed_cache.jsonl"
 
     def _chroma(self):
         if self._client is None:
@@ -50,32 +67,63 @@ class IndexStore:
     def is_ready(self) -> bool:
         return self._chunks_file.exists() and self._chunks_file.stat().st_size > 0
 
+    # --- build ---------------------------------------------------------------
+
+    def _cached_embed(self, texts: list[str]) -> list[list[float]]:
+        prefix = _embedder_id(self.embedder)
+        keys = [f"{prefix}:{hashlib.sha256(t.encode()).hexdigest()}" for t in texts]
+        cache: dict[str, list[float]] = {}
+        if self._cache_file.exists():
+            with self._cache_file.open() as f:
+                for line in f:
+                    row = json.loads(line)
+                    cache[row["k"]] = row["v"]
+        todo = [i for i, k in enumerate(keys) if k not in cache]
+        for start in range(0, len(todo), _EMBED_BATCH):
+            batch = todo[start : start + _EMBED_BATCH]
+            vectors = self.embedder.embed([texts[i] for i in batch], task="document")
+            with self._cache_file.open("a") as f:  # persisted per batch: a rerun resumes
+                for i, vec in zip(batch, vectors, strict=True):
+                    cache[keys[i]] = vec
+                    f.write(json.dumps({"k": keys[i], "v": vec}) + "\n")
+        return [cache[k] for k in keys]
+
     def build(self, chunks: list[Chunk]) -> None:
+        self.path.mkdir(parents=True, exist_ok=True)
+        self._chunks_file.unlink(missing_ok=True)  # not ready until the build completes
+        vectors = self._cached_embed([c.text for c in chunks])
         client = self._chroma()
         if _COLLECTION in [c.name for c in client.list_collections()]:
             client.delete_collection(_COLLECTION)
         collection = self._collection()
-        vectors = self.embedder.embed([c.text for c in chunks], task="document")
         for i in range(0, len(chunks), 500):
             batch = chunks[i : i + 500]
             collection.add(ids=[c.id for c in batch], embeddings=vectors[i : i + 500])
-        with self._chunks_file.open("w") as f:
+        tmp = self._chunks_file.with_suffix(".tmp")
+        with tmp.open("w") as f:
             for c in chunks:
                 f.write(c.model_dump_json() + "\n")
-        self._chunks, self._bm25 = None, None
+        tmp.replace(self._chunks_file)
+
+    # --- read ----------------------------------------------------------------
 
     def _load(self) -> None:
-        if self._chunks is not None:
+        mtime = self._chunks_file.stat().st_mtime_ns
+        if mtime == self._loaded_mtime:
             return
-        self._chunks = {}
-        with self._chunks_file.open() as f:
-            for line in f:
-                chunk = Chunk(**json.loads(line))
-                self._chunks[chunk.id] = chunk
-        self._bm25_ids = list(self._chunks)
-        self._bm25 = BM25Okapi(
-            [tokenize(f"{c.control_id or ''} {c.text}") for c in self._chunks.values()]
-        )
+        with self._lock:
+            if mtime == self._loaded_mtime:
+                return
+            chunks: dict[str, Chunk] = {}
+            with self._chunks_file.open() as f:
+                for line in f:
+                    chunk = Chunk(**json.loads(line))
+                    chunks[chunk.id] = chunk
+            ids = list(chunks)
+            bm25 = BM25Okapi([tokenize(f"{c.control_id or ''} {c.text}") for c in chunks.values()])
+            # Swap in fully built structures only, so readers never see a half-loaded index.
+            self._chunks, self._bm25_ids, self._bm25 = chunks, ids, bm25
+            self._loaded_mtime = mtime
 
     def get(self, chunk_id: str) -> Chunk:
         self._load()

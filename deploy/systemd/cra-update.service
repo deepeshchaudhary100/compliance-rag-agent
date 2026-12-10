@@ -1,0 +1,13 @@
+[Unit]
+Description=Pull the latest compliance-rag-agent image and restart if it changed
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/cra
+ExecStart=/usr/bin/docker compose pull --quiet app
+# Recreates the app container only when the pulled image is new.
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecStartPost=/usr/bin/docker image prune -f

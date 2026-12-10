@@ -25,7 +25,12 @@ less oci-setup.sh     # read it before running it
 bash oci-setup.sh
 ```
 
-The script installs Docker, opens 80/443 in the host firewall (Oracle images block them by default), creates `/opt/cra` with the compose file, Caddyfile and an `.env`, and turns the reranker off on machines with less than 2 GB of RAM.
+The script:
+- installs Docker;
+- opens 80/443 in the host firewall (Oracle images block them by default);
+- creates `/opt/cra` with the compose file, Caddyfile and an `.env`;
+- turns the reranker off on machines with less than 2 GB of RAM;
+- installs `cra-update.timer`, which pulls new images from GHCR every 5 minutes. CI never needs SSH access (see `docs/adr/0005-pull-based-deploy.md`).
 
 ## 4. Secrets
 
@@ -63,8 +68,8 @@ cat /opt/cra/data/results.md
 
 The report lands in the mounted data folder. Commit it to `eval/results.md` in the repo and update the README.
 
-## Updating
+## Updating and rollback
 
-```bash
-cd /opt/cra && docker compose pull && docker compose up -d
-```
+Merges to `main` reach the VM within about 5 minutes through `cra-update.timer`. Check it with `systemctl list-timers cra-update.timer` and `journalctl -u cra-update.service`.
+
+To roll back, set `IMAGE_TAG=<older commit sha>` in `/opt/cra/.env`, then run `docker compose up -d`. Remove the line to follow `latest` again.
