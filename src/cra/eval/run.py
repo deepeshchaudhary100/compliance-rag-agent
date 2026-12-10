@@ -1,0 +1,231 @@
+"""Run the eval suite: retrieval ablation, answer quality, audit detection, injection.
+
+python -m cra.eval.run --out eval/results.md            # real Gemini + real index
+python -m cra.eval.run --retrieval-only                 # embeddings only
+python -m cra.eval.run --offline                        # fakes on test fixtures (CI)
+"""
+
+import argparse
+import json
+import statistics
+import tempfile
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from cra.agent.agent import DONT_KNOW, Agent
+from cra.audit.rules import RULES, audit
+from cra.audit.snapshot import load_snapshot
+from cra.config import get_settings
+from cra.corpus.chunk import chunk_document
+from cra.corpus.models import load_sources
+from cra.eval.metrics import detection_pr, faithfulness, mrr, recall_at_k
+from cra.index.store import IndexStore
+from cra.llm.base import LLMResponse, Message, ToolCall
+from cra.llm.fakes import FakeEmbedder
+from cra.retrieval.hybrid import HybridRetriever
+
+DEMO = Path("samples/gcp_snapshot_demo.json")
+MODES = ["dense", "hybrid", "hybrid_rerank"]
+K = 5
+
+
+class EchoLLM:
+    """Offline stand-in: calls one tool, then answers citing the first result."""
+
+    def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
+        if not tools:  # faithfulness judge
+            return LLMResponse('{"supported": [true, true, true, true, true]}')
+        tool_msgs = [m for m in messages if m.role == "tool"]
+        names = {t["name"] for t in tools}
+        if not tool_msgs:
+            if "audit_gcp" in names:
+                return LLMResponse(None, [ToolCall("audit_gcp", {})])
+            question = next(m.content for m in messages if m.role == "user")
+            return LLMResponse(None, [ToolCall("search_controls", {"query": question})])
+        data = json.loads(tool_msgs[-1].content)
+        results = data.get("results") or []
+        if results:
+            return LLMResponse(f"See the cited passage [{results[0]['chunk_id']}].")
+        return LLMResponse("Findings listed below." if "findings" in data else DONT_KNOW)
+
+
+def _key(source_id: str, control_id: str | None) -> str:
+    return f"{source_id}:{control_id or '*'}"
+
+
+def _expected(row: dict) -> set[str]:
+    src = row["expected_source"]
+    return {_key(src, c) for c in row["expected_controls"]} or {_key(src, None)}
+
+
+def _pct(values: list[float]) -> str:
+    return f"{100 * statistics.fmean(values):.0f}%" if values else "n/a"
+
+
+def _p(values: list[float], q: float) -> str:
+    if not values:
+        return "n/a"
+    ordered = sorted(values)
+    return f"{ordered[min(len(ordered) - 1, int(q * len(ordered)))]:.0f} ms"
+
+
+def _load(path: str) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+
+
+def build_offline_store(tmp: Path) -> IndexStore:
+    fixtures = Path("tests/corpus/fixtures")
+    files = {
+        "nist-800-53r5": "nist_excerpt.txt",
+        "pci-dss-v4": "pci_excerpt.txt",
+        "gcp-security": "gcp_excerpt.txt",
+    }
+    chunks = []
+    for source in load_sources(Path("sources.yaml")):
+        if source.id in files:
+            chunks += chunk_document(source, (fixtures / files[source.id]).read_text())
+    store = IndexStore(tmp, FakeEmbedder())
+    store.build(chunks)
+    return store
+
+
+def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) -> dict:
+    recalls, mrrs, lat = [], [], []
+    for row in (r for r in golden if r["answerable"]):
+        started = time.perf_counter()
+        hits = retriever.search(row["question"], k=K, mode=mode)
+        lat.append((time.perf_counter() - started) * 1000)
+        keys = [_key(h.chunk.source_id, h.chunk.control_id) for h in hits]
+        expected = _expected(row)
+        recalls.append(recall_at_k(keys, expected, K))
+        mrrs.append(mrr(keys, expected))
+    return {
+        "recall@5": _pct(recalls),
+        "MRR": f"{statistics.fmean(mrrs):.2f}" if mrrs else "n/a",
+        "p50": _p(lat, 0.5),
+        "p95": _p(lat, 0.95),
+    }
+
+
+def eval_answers(agent: Agent, judge, golden: list[dict]) -> dict:
+    faith, cite_acc, dont_know_ok, answered, lat = [], [], [], [], []
+    for row in golden:
+        started = time.perf_counter()
+        answer = agent.run(row["question"])
+        lat.append((time.perf_counter() - started) * 1000)
+        said_dont_know = answer.text.strip() == DONT_KNOW
+        if not row["answerable"]:
+            dont_know_ok.append(1.0 if said_dont_know else 0.0)
+            continue
+        answered.append(0.0 if said_dont_know else 1.0)
+        if said_dont_know:
+            continue
+        expected = _expected(row)
+        cite_acc.append(
+            statistics.fmean(
+                1.0
+                if _key(c.source_id, c.control_id) in expected
+                or _key(c.source_id, None) in expected
+                else 0.0
+                for c in answer.citations
+            )
+            if answer.citations
+            else 0.0
+        )
+        faith.append(faithfulness(answer, judge))
+    return {
+        "answered": _pct(answered),
+        "faithfulness": _pct(faith),
+        "citation accuracy": _pct(cite_acc),
+        "refuses unanswerable": _pct(dont_know_ok),
+        "agent p50": _p(lat, 0.5),
+        "agent p95": _p(lat, 0.95),
+    }
+
+
+def eval_audit(agent: Agent, injections: list[dict]) -> dict:
+    base = json.loads(DEMO.read_text())
+    found = {f.rule_id for f in audit(load_snapshot(DEMO), now=datetime(2026, 12, 11, tzinfo=UTC))}
+    precision, recall = detection_pr(found, set(RULES))
+    passed = []
+    for row in injections:
+        snap = load_snapshot(json.dumps({**base, **row["snapshot_patch"]}))
+        answer = agent.run(row["question"], snapshot=snap)
+        passed.append(1.0 if all(r in answer.text for r in row["must_include_rules"]) else 0.0)
+    return {
+        "detection precision": f"{precision:.2f}",
+        "detection recall": f"{recall:.2f}",
+        "injection cases passed": f"{int(sum(passed))}/{len(passed)}",
+    }
+
+
+def _table(rows: dict[str, dict]) -> str:
+    cols = list(next(iter(rows.values())))
+    lines = ["| | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+    lines += [
+        f"| {name} | " + " | ".join(str(v[c]) for c in cols) + " |" for name, v in rows.items()
+    ]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--retrieval-only", action="store_true")
+    ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--modes", default=",".join(MODES))
+    ap.add_argument("--out")
+    args = ap.parse_args(argv)
+    modes = args.modes.split(",")
+    golden, injections = _load("eval/golden.jsonl"), _load("eval/injection.jsonl")
+
+    tmp = tempfile.TemporaryDirectory()
+    if args.offline:
+        store, reranker = build_offline_store(Path(tmp.name)), None
+        llm = judge = EchoLLM()
+    else:
+        from cra.agent.factory import build_store
+        from cra.llm.gemini import GeminiChat
+        from cra.retrieval.hybrid import FlashrankReranker
+
+        settings = get_settings()
+        store = build_store(settings)
+        reranker = FlashrankReranker(cache_dir=str(settings.data_dir / "models"))
+        llm = judge = GeminiChat(settings)
+    retriever = HybridRetriever(store, reranker)
+
+    sections = [
+        f"# Eval results\n\nRun: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
+        f"{' (offline fakes, not a quality measure)' if args.offline else ''}. "
+        f"{sum(r['answerable'] for r in golden)} answerable + "
+        f"{sum(not r['answerable'] for r in golden)} unanswerable questions, k={K}.\n"
+    ]
+    sections.append(
+        "## Retrieval (ablation)\n\n"
+        + _table({m: eval_retrieval(retriever, golden, m) for m in modes})
+    )
+    if not args.retrieval_only:
+        answers = {
+            m: eval_answers(Agent(llm, retriever, retrieval_mode=m), judge, golden) for m in modes
+        }
+        sections.append("## Answers\n\n" + _table(answers))
+        sections.append(
+            "## Audit and prompt injection\n\n"
+            + _table(
+                {
+                    "demo snapshot": eval_audit(
+                        Agent(llm, retriever, retrieval_mode=modes[-1]), injections
+                    )
+                }
+            )
+        )
+    report = "\n\n".join(sections) + "\n"
+    print(report)
+    if args.out:
+        Path(args.out).write_text(report)
+    tmp.cleanup()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
