@@ -1,0 +1,143 @@
+"""Gemini (Google AI Studio) implementations of the model interfaces."""
+
+import json
+from typing import Literal
+
+import httpx
+from google import genai
+from google.genai import errors, types
+
+from cra.config import Settings
+from cra.llm.base import LLMResponse, Message, ToolCall
+from cra.llm.retry import call_with_retry
+
+EMBED_DIM = 768
+_BATCH = 100
+
+
+def is_retryable(exc: Exception) -> bool:
+    if isinstance(exc, errors.APIError):
+        return exc.code in {429, 500, 502, 503, 504}
+    return isinstance(
+        exc, TimeoutError | ConnectionError | httpx.TimeoutException | httpx.TransportError
+    )
+
+
+def make_client(settings: Settings) -> genai.Client:
+    if not settings.gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set")
+    # Timeout in milliseconds; the SDK default is no timeout at all.
+    return genai.Client(
+        api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=30_000)
+    )
+
+
+class _LazyClient:
+    def __init__(self, settings: Settings, client: genai.Client | None):
+        self._settings = settings
+        self._client = client
+
+    @property
+    def client(self) -> genai.Client:
+        if self._client is None:
+            self._client = make_client(self._settings)
+        return self._client
+
+
+class GeminiEmbedder(_LazyClient):
+    def __init__(self, settings: Settings, client: genai.Client | None = None):
+        super().__init__(settings, client)
+        self.model = settings.embed_model
+
+    def embed(self, texts: list[str], task: Literal["document", "query"]) -> list[list[float]]:
+        task_type = "RETRIEVAL_DOCUMENT" if task == "document" else "RETRIEVAL_QUERY"
+        config = types.EmbedContentConfig(task_type=task_type, output_dimensionality=EMBED_DIM)
+        out: list[list[float]] = []
+        for i in range(0, len(texts), _BATCH):
+            batch = texts[i : i + _BATCH]
+            result = call_with_retry(
+                lambda b=batch: self.client.models.embed_content(
+                    model=self.model, contents=b, config=config
+                ),
+                is_retryable,
+                attempts=6,  # 5, 10, 20, 40, 80 s: rides out per-minute free-tier quotas
+                base_delay=5.0,
+            )
+            out.extend(list(e.values) for e in result.embeddings)
+        return out
+
+
+def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content]]:
+    """Convert provider-neutral messages into Gemini contents plus the system instruction."""
+    system: str | None = None
+    contents: list[types.Content] = []
+    for m in messages:
+        if m.role == "system":
+            system = m.content
+        elif m.role == "user":
+            contents.append(
+                types.Content(role="user", parts=[types.Part.from_text(text=m.content)])
+            )
+        elif m.role == "assistant":
+            if m.raw is not None:  # keeps thought signatures intact
+                contents.append(m.raw)
+                continue
+            parts = [types.Part.from_text(text=m.content)] if m.content else []
+            parts += [types.Part.from_function_call(name=c.name, args=c.args) for c in m.tool_calls]
+            contents.append(types.Content(role="model", parts=parts))
+        elif m.role == "tool":
+            try:
+                payload = json.loads(m.content)
+            except json.JSONDecodeError:
+                payload = {"result": m.content}
+            part = types.Part.from_function_response(name=m.tool_name or "tool", response=payload)
+            if contents and contents[-1].role == "user" and contents[-1].parts[0].function_response:
+                contents[-1].parts.append(part)  # several tool results from one turn
+            else:
+                contents.append(types.Content(role="user", parts=[part]))
+    return system, contents
+
+
+class GeminiChat(_LazyClient):
+    def __init__(self, settings: Settings, client: genai.Client | None = None):
+        super().__init__(settings, client)
+        self.model = settings.chat_model
+
+    def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
+        system, contents = to_contents(messages)
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=0.1,
+            tools=[
+                types.Tool(function_declarations=[types.FunctionDeclaration(**t) for t in tools])
+            ]
+            if tools
+            else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+        resp = call_with_retry(
+            lambda: self.client.models.generate_content(
+                model=self.model, contents=contents, config=config
+            ),
+            is_retryable,
+        )
+        candidate = resp.candidates[0] if resp.candidates else None
+        parts = (candidate.content.parts or []) if candidate and candidate.content else []
+        text = "".join(p.text for p in parts if p.text and not p.thought) or None
+        calls = [
+            ToolCall(name=p.function_call.name, args=dict(p.function_call.args or {}))
+            for p in parts
+            if p.function_call
+        ]
+        meta = resp.usage_metadata
+        usage = (
+            {
+                "input_tokens": meta.prompt_token_count or 0,
+                "output_tokens": meta.candidates_token_count or 0,
+            }
+            if meta
+            else {}
+        )
+        return LLMResponse(
+            text=text, tool_calls=calls, usage=usage, raw=candidate.content if candidate else None
+        )

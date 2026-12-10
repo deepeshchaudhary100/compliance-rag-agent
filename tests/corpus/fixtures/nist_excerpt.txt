@@ -1,0 +1,10 @@
+Written for tests; paraphrased, not the standard's text.
+
+AC-6 LEAST PRIVILEGE
+Control: Give users and processes only the access they need to do their assigned work, and nothing more.
+Discussion: Organizations apply the idea of least privilege to roles, service accounts and administrative functions.
+Related Controls: AC-2, AC-3, AC-5.
+
+SC-7 BOUNDARY PROTECTION
+Control: Watch and control traffic at the external edge of the system and at key internal edges.
+Discussion: Limit inbound connections from the internet to the services that need them, such as remote administration through a managed gateway.

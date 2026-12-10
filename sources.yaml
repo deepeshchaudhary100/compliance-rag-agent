@@ -1,0 +1,35 @@
+# Public sources for the knowledge base. Files are downloaded into data/raw/
+# by scripts/fetch_corpus.py and are never committed to this repository.
+sources:
+  - id: nist-800-53r5
+    name: NIST SP 800-53 Rev. 5, Security and Privacy Controls
+    url: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf
+    licence: US government work, not subject to copyright in the US (NIST asks for attribution)
+    fetch: auto
+    id_pattern: '[A-Z]{2}-\d{1,2}(?:\(\d+\))?'
+
+  - id: pci-dss-v4
+    name: PCI DSS v4.0.1
+    url: https://www.pcisecuritystandards.org/document_library/
+    licence: Free to download after accepting the PCI SSC licence; not redistributable
+    fetch: manual
+    id_pattern: '\d{1,2}\.\d{1,2}(?:\.\d{1,2})?'
+
+  - id: rbi-itgrcap
+    name: RBI Master Direction on IT Governance, Risk, Controls and Assurance Practices (2023)
+    url: https://website.rbi.org.in/documents/87730/39710850/Master+Directions+-+IT+Governance+and+Practices+-FINAL.pdf
+    licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
+    fetch: auto
+    id_pattern: '\d{1,2}(?=\.)'
+
+  - id: gcp-security
+    name: Google Cloud security documentation (selected pages)
+    url: https://cloud.google.com/firewall/docs/firewalls
+    extra_urls:
+      - https://cloud.google.com/storage/docs/public-access-prevention
+      - https://cloud.google.com/iam/docs/using-iam-securely
+      - https://cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys
+      - https://cloud.google.com/iap/docs/using-tcp-forwarding
+    licence: CC BY 4.0 (Google Cloud documentation)
+    fetch: auto
+    id_pattern: ''

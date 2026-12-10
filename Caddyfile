@@ -1,0 +1,14 @@
+{$SITE_ADDRESS} {
+	encode gzip
+	request_body {
+		max_size 3MB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
+		-Server
+	}
+	reverse_proxy app:8000
+}

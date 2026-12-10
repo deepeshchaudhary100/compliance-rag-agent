@@ -1,0 +1,139 @@
+import base64
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cra.agent.agent import AgentAnswer, Citation
+from cra.api.app import create_app
+from cra.config import Settings
+from cra.llm.base import LLMUnavailable
+
+DEMO = Path("samples/gcp_snapshot_demo.json").read_text()
+
+
+class FakeStore:
+    def __init__(self, ready=True):
+        self.ready = ready
+
+    def is_ready(self):
+        return self.ready
+
+
+class FakeAgent:
+    def __init__(self, error=None):
+        self.error = error
+        self.calls = []
+
+    def run(self, question, snapshot=None):
+        self.calls.append((question, snapshot))
+        if self.error:
+            raise self.error
+        cite = Citation(chunk_id="s:SC-7:0", source_id="s", control_id="SC-7", url="u", quote="q")
+        return AgentAnswer(text="ok [s:SC-7:0]", citations=[cite], findings=[], fixes=[], trace=[])
+
+
+def _client(agent=None, ready=True, **settings):
+    s = Settings(_env_file=None, **{"allow_anonymous": True, **settings})
+    agent = agent or FakeAgent()
+    return TestClient(create_app(settings=s, store=FakeStore(ready), agent_factory=lambda: agent))
+
+
+def _auth(user, pw):
+    return {"Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
+
+
+def test_healthz_not_ready():
+    r = _client(ready=False).get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "index_ready": False}
+
+
+def test_chat_index_not_ready_503():
+    r = _client(ready=False).post("/api/chat", json={"question": "hi"})
+    assert r.status_code == 503
+    assert "Index not built; run make ingest" in r.text
+
+
+def test_chat_ok_has_request_id():
+    r = _client().post("/api/chat", json={"question": "least privilege?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["citations"][0]["control_id"] == "SC-7"
+    assert body["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_chat_with_demo_snapshot_passes_snapshot():
+    agent = FakeAgent()
+    _client(agent).post("/api/chat", json={"question": "audit", "use_demo_snapshot": True})
+    assert agent.calls[0][1].project_id == "demo-payments-prod"
+
+
+def test_chat_with_bad_inline_snapshot_400():
+    r = _client().post("/api/chat", json={"question": "audit", "snapshot": {"firewall_rules": 5}})
+    assert r.status_code == 400
+    assert "firewall_rules" in r.json()["detail"]
+
+
+def test_llm_unavailable_503():
+    r = _client(FakeAgent(error=LLMUnavailable("429"))).post("/api/chat", json={"question": "x"})
+    assert r.status_code == 503
+    assert "The model is rate-limited, try again in a minute" in r.text
+
+
+def test_audit_demo():
+    r = _client(ready=False).post("/api/audit", data={"use_demo_snapshot": "true"})
+    assert r.status_code == 200
+    assert len(r.json()["findings"]) == 5
+    assert len(r.json()["fixes"]) == 5
+
+
+def test_audit_upload_ok():
+    r = _client().post("/api/audit", files={"file": ("s.json", DEMO, "application/json")})
+    assert r.status_code == 200
+    assert len(r.json()["findings"]) == 5
+
+
+def test_bad_snapshot_400():
+    r = _client().post("/api/audit", files={"file": ("s.json", "{not json", "application/json")})
+    assert r.status_code == 400
+    assert "not valid JSON" in r.json()["detail"]
+
+
+def test_audit_without_input_400():
+    assert _client().post("/api/audit").status_code == 400
+
+
+def test_upload_too_large_413():
+    big = json.dumps({"project_id": "p", "pad": "x" * (2 * 1024 * 1024 + 1)})
+    r = _client().post("/api/audit", files={"file": ("s.json", big, "application/json")})
+    assert r.status_code == 413
+
+
+def test_auth_required_when_configured():
+    c = _client(basic_auth_user="deepesh", basic_auth_password="s3cret")
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 401
+    assert c.get("/").status_code == 401
+    ok = c.post("/api/chat", json={"question": "x"}, headers=_auth("deepesh", "s3cret"))
+    assert ok.status_code == 200
+    bad = c.post("/api/chat", json={"question": "x"}, headers=_auth("deepesh", "nope"))
+    assert bad.status_code == 401
+    assert c.get("/healthz").status_code == 200
+
+
+def test_rate_limit():
+    c = _client(rate_limit="2/minute")
+    codes = [c.post("/api/chat", json={"question": "x"}).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
+@pytest.mark.parametrize("question", ["", "x" * 2001])
+def test_question_length_422(question):
+    assert _client().post("/api/chat", json={"question": question}).status_code == 422
+
+
+def test_ui_served():
+    r = _client().get("/")
+    assert r.status_code == 200
+    assert "Compliance RAG Agent" in r.text

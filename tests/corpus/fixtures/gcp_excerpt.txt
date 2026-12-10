@@ -1,0 +1,4 @@
+# Firewall best practices
+Avoid rules that allow SSH or RDP from 0.0.0.0/0. Use Identity-Aware Proxy TCP forwarding instead.
+# Public access prevention
+Enforce public access prevention on buckets that must never be public.
