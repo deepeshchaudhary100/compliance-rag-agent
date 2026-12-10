@@ -9,6 +9,15 @@ REPO_RAW=https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-ag
 . /etc/os-release
 echo "Detected: $PRETTY_NAME ($(uname -m))"
 
+# 0. Swap: a 1 GB VM (E2.1.Micro) needs headroom for ingest and the Python app.
+if ! swapon --show | grep -q /swapfile; then
+  sudo fallocate -l 2G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=2048
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+  sudo swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+fi
+
 # 1. Docker engine + compose plugin from the distro / Docker's own repo.
 if ! command -v docker >/dev/null; then
   if [[ "$ID" == "ubuntu" ]]; then
