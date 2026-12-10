@@ -1,0 +1,35 @@
+"""Application settings, read from environment variables (and .env)."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+RetrievalMode = Literal["dense", "hybrid", "hybrid_rerank"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    gemini_api_key: str | None = None
+    chat_model: str = "gemini-2.5-flash"
+    embed_model: str = "gemini-embedding-001"
+    data_dir: Path = Path("data")
+    basic_auth_user: str | None = None
+    basic_auth_password: str | None = None
+    rate_limit: str = "20/minute"
+    retrieval_mode: RetrievalMode = "hybrid_rerank"
+
+    @property
+    def index_dir(self) -> Path:
+        return self.data_dir / "index"
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.data_dir / "raw"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
