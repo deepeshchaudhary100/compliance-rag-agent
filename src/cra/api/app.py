@@ -18,7 +18,10 @@ from pydantic import BaseModel, Field
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from starlette.middleware.sessions import SessionMiddleware
 
+from cra.access import routes as access_routes
+from cra.access.store import AccessStore
 from cra.agent.agent import Agent
 from cra.audit.fixes import propose_fix
 from cra.audit.rules import audit
@@ -63,6 +66,9 @@ def create_app(
     settings: Settings | None = None,
     store=None,
     agent_factory: Callable[[], Agent] | None = None,
+    access_store: AccessStore | None = None,
+    mailer=None,
+    oauth=None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging()
@@ -83,10 +89,45 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
     )
+    if mailer is None:
+        from cra.access.mailer import build_mailer
+
+        mailer = build_mailer(settings)
+    if oauth is None:
+        from cra.access.oauth import AuthlibOAuth
+
+        oauth = AuthlibOAuth(settings)
+
+    @lru_cache(maxsize=1)
+    def get_access() -> AccessStore:
+        # Built on first use, so endpoints that never touch users never create the DB.
+        return access_store or AccessStore(
+            settings.app_db, settings.owner_email, settings.default_daily_limit
+        )
+
+    secret = settings.session_secret or secrets.token_hex(32)
+    if not settings.session_secret:
+        log.warning("session_secret_unset", detail="sessions and email links reset on restart")
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=secret,
+        session_cookie="cra_session",
+        max_age=7 * 24 * 3600,
+        same_site="lax",
+        https_only=(settings.public_url or "").startswith("https://"),
+    )
     limiter = Limiter(key_func=get_remote_address)
     app.state.limiter = limiter
     basic = HTTPBasic(auto_error=False)
     failed_logins: dict[str, deque[float]] = defaultdict(deque)
+
+    def basic_ok(request: Request, creds: HTTPBasicCredentials | None) -> bool:
+        """True for valid admin credentials, False when none were sent; 401 when wrong."""
+        user, password = settings.basic_auth_user, settings.basic_auth_password
+        if creds is None or not (user and password):
+            return False
+        require_auth(request, creds)
+        return True
 
     def require_auth(
         request: Request, creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]
@@ -142,15 +183,55 @@ def create_app(
 
     rate = limiter.limit(lambda: settings.rate_limit)
 
+    resolve_caller = access_routes.install(
+        app, settings, get_access, mailer, oauth, secret, Depends(require_auth)
+    )
+
+    def caller(
+        request: Request, creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]
+    ) -> access_routes.Caller:
+        return resolve_caller(request, basic_ok(request, creds))
+
     @app.get("/healthz")
     def healthz():
-        return {"status": "ok", "index_ready": store.is_ready()}
+        body = {"status": "ok", "index_ready": store.is_ready()}
+        progress = settings.index_dir / "progress.json"
+        if progress.exists():
+            try:
+                data = json.loads(progress.read_text())
+                body["progress"] = {"embedded": data["embedded"], "total": data["total"]}
+            except (ValueError, KeyError, TypeError):
+                pass
+        return body
 
-    @app.post("/api/chat", dependencies=[Depends(require_auth)])
+    @app.get("/api/examples")
+    def examples():
+        path = settings.data_dir / "examples.json"
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return []
+        return data if isinstance(data, list) else []
+
+    @app.post("/api/chat")
     @rate
-    def chat(request: Request, body: ChatRequest):
+    def chat(
+        request: Request,
+        body: ChatRequest,
+        who: Annotated[access_routes.Caller, Depends(caller)],
+    ):
         from cra.llm.base import LLMUnavailable
 
+        quota_user = who.user if who.kind == "user" else None
+        used = 0
+        if quota_user is not None:
+            used = get_access().used_today(quota_user.id, access_routes.today())
+            if quota_user.remaining(used) == 0:
+                raise HTTPException(
+                    429,
+                    f"You have used your daily limit of {quota_user.daily_limit} questions. "
+                    + access_routes.QUOTA_RESET,
+                )
         if not store.is_ready():
             raise HTTPException(503, NOT_READY)
         snapshot = None
@@ -169,16 +250,24 @@ def create_app(
             daily = "perday" in str(exc).lower().replace(" ", "")
             raise HTTPException(503, DAILY_QUOTA if daily else RATE_LIMITED) from exc
         log.info("agent_trace", request_id=rid, trace=answer.trace)
-        return {**answer.model_dump(), "request_id": rid}
+        remaining = None
+        if quota_user is not None:
+            # Only answered questions count; a model outage does not use the quota.
+            get_access().add_usage(quota_user.id, access_routes.today())
+            remaining = quota_user.remaining(used + 1)
+        return {**answer.model_dump(), "request_id": rid, "remaining": remaining}
 
-    @app.post("/api/audit", dependencies=[Depends(require_auth)])
+    @app.post("/api/audit")
     @rate
     async def audit_snapshot(
         request: Request,
+        creds: Annotated[HTTPBasicCredentials | None, Depends(basic)],
         file: Annotated[UploadFile | None, File()] = None,
         use_demo_snapshot: Annotated[bool, Form()] = False,
     ):
         if file is not None:
+            # The demo snapshot is public; auditing your own snapshot needs access.
+            resolve_caller(request, basic_ok(request, creds))
             raw = await file.read(MAX_UPLOAD + 1)
             if len(raw) > MAX_UPLOAD:
                 raise HTTPException(413, "Snapshot is larger than 2 MB")
@@ -194,7 +283,7 @@ def create_app(
             "fixes": [propose_fix(f, snapshot).model_dump() for f in findings],
         }
 
-    @app.get("/", dependencies=[Depends(require_auth)])
+    @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
 

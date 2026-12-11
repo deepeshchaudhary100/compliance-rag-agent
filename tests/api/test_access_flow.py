@@ -1,0 +1,361 @@
+"""End-to-end access flow with a fake OAuth provider and a capturing mailer."""
+
+import base64
+import json
+import re
+
+import pytest
+from fastapi.responses import RedirectResponse
+from fastapi.testclient import TestClient
+
+from cra.access.oauth import Identity, OAuthError
+from cra.access.store import AccessStore
+from cra.agent.agent import AgentAnswer
+from cra.api.app import create_app
+from cra.config import Settings
+from cra.llm.base import LLMUnavailable
+
+OWNER = "owner@example.com"
+VERSION = "2026-12-11"
+DEMO = open("samples/gcp_snapshot_demo.json").read()
+
+
+class FakeStore:
+    def is_ready(self):
+        return True
+
+
+class FakeAgent:
+    def __init__(self):
+        self.error = None
+
+    def run(self, question, snapshot=None):
+        if self.error:
+            raise self.error
+        return AgentAnswer(text="ok", citations=[], findings=[], fixes=[], trace=[])
+
+
+class FakeOAuth:
+    providers = ["google", "github"]
+
+    def __init__(self):
+        self.next = Identity("google", "g1", "asha@example.com", "Asha", None)
+
+    async def login(self, request, provider, redirect_uri):
+        return RedirectResponse(redirect_uri + "?code=x&state=y")
+
+    async def identity(self, request, provider):
+        if isinstance(self.next, Exception):
+            raise self.next
+        return self.next
+
+
+class Mail:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, to, subject, body):
+        self.sent.append((to, subject, body))
+        return True
+
+
+ADMIN = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
+
+
+@pytest.fixture
+def env(tmp_path):
+    def make(**over):
+        s = Settings(
+            _env_file=None,
+            data_dir=tmp_path,
+            basic_auth_user="admin",
+            basic_auth_password="pw",
+            owner_email=OWNER,
+            session_secret="test-secret",
+            public_url="https://rag.example",
+            terms_version=VERSION,
+            default_daily_limit=over.pop("limit", 10),
+            **over,
+        )
+        access = AccessStore(
+            tmp_path / "app.db", owner_email=OWNER, default_limit=s.default_daily_limit
+        )
+        oauth, mail, agent = FakeOAuth(), Mail(), FakeAgent()
+        app = create_app(
+            settings=s,
+            store=FakeStore(),
+            agent_factory=lambda: agent,
+            access_store=access,
+            mailer=mail,
+            oauth=oauth,
+        )
+        client = TestClient(app, base_url="https://rag.example")
+        return client, access, oauth, mail, agent
+
+    return make
+
+
+def sign_in(client):
+    r = client.get(f"/auth/google/login?accept={VERSION}")
+    assert r.status_code == 200, r.text
+    return client.get("/api/me").json()
+
+
+def request_access(client):
+    return client.post(
+        "/api/access-request",
+        json={
+            "company": "<b>Acme</b>",
+            "role": "Engineer",
+            "purpose": "Testing audits for our GCP",
+        },
+    )
+
+
+def links(body):
+    return re.findall(r"https://rag\.example(/admin/decide\?token=\S+)", body)
+
+
+# --- sign-in and consent ------------------------------------------------------
+
+
+def test_login_requires_current_terms(env):
+    c, *_ = env()
+    assert c.get("/auth/google/login", follow_redirects=False).status_code == 400
+    assert c.get("/auth/google/login?accept=old", follow_redirects=False).status_code == 400
+    assert c.get(f"/auth/nope/login?accept={VERSION}").status_code == 404
+
+
+def test_sign_in_records_user_and_consent(env):
+    c, access, *_ = env()
+    me = sign_in(c)
+    assert me["user"]["email"] == "asha@example.com"
+    assert me["user"]["status"] == "new"
+    assert access.has_consent(me["user"]["id"], VERSION)
+    assert any(r["action"] == "sign_in" for r in access.recent_log())
+
+
+def test_redirect_uri_uses_public_url(env):
+    c, *_ = env()
+    r = c.get(f"/auth/github/login?accept={VERSION}", follow_redirects=False)
+    assert r.headers["location"].startswith("https://rag.example/auth/github/callback")
+
+
+def test_unverified_email_refused(env):
+    c, _, oauth, *_ = env()
+    oauth.next = OAuthError("Your GitHub primary email is not verified.")
+    r = c.get(f"/auth/github/login?accept={VERSION}", follow_redirects=False)
+    r = c.get(r.headers["location"], follow_redirects=False)
+    assert r.status_code == 303
+    assert "error=" in r.headers["location"]
+    assert c.get("/api/me").json()["user"] is None
+
+
+def test_callback_without_consent_refused(env):
+    c, *_ = env()
+    r = c.get("/auth/google/callback?code=x", follow_redirects=False)
+    assert r.status_code == 303 and "error=" in r.headers["location"]
+    assert c.get("/api/me").json()["user"] is None
+
+
+def test_me_signed_out_lists_providers(env):
+    c, *_ = env()
+    me = c.get("/api/me").json()
+    assert me["user"] is None
+    assert me["providers"] == ["google", "github"]
+    assert me["terms_version"] == VERSION
+
+
+def test_logout(env):
+    c, *_ = env()
+    sign_in(c)
+    assert c.post("/auth/logout").status_code == 200
+    assert c.get("/api/me").json()["user"] is None
+
+
+def test_owner_is_approved_and_unlimited(env):
+    c, _, oauth, *_ = env()
+    oauth.next = Identity("google", "o1", OWNER, "Owner", None)
+    me = sign_in(c)
+    assert me["user"]["status"] == "approved"
+    assert me["user"]["remaining"] is None
+
+
+# --- request and decision -----------------------------------------------------
+
+
+def test_request_emails_owner_with_decision_links(env):
+    c, access, _, mail, _ = env()
+    sign_in(c)
+    r = request_access(c)
+    assert r.status_code == 200
+    assert c.get("/api/me").json()["user"]["status"] == "pending"
+    to, subject, body = mail.sent[0]
+    assert to == OWNER
+    assert "asha@example.com" in subject
+    assert len(links(body)) == 2
+    assert "<b>Acme</b>" in body  # plain-text email: shown as typed, never as HTML
+
+
+def test_request_validation_and_only_once(env):
+    c, *_ = env()
+    sign_in(c)
+    bad = c.post("/api/access-request", json={"company": "A", "role": "B", "purpose": "short"})
+    assert bad.status_code == 422
+    assert request_access(c).status_code == 200
+    assert request_access(c).status_code == 409
+
+
+def test_request_requires_sign_in(env):
+    c, *_ = env()
+    assert request_access(c).status_code == 401
+
+
+def test_decision_link_confirm_then_approve_once(env):
+    c, access, _, mail, _ = env()
+    sign_in(c)
+    request_access(c)
+    approve, reject = links(mail.sent[0][2])
+    if "approve" not in c.get(approve).text.lower():
+        approve, reject = reject, approve
+    page = c.get(approve)  # GET only shows a confirm page (mail scanners prefetch links)
+    assert page.status_code == 200 and "<form" in page.text
+    assert c.get("/api/me").json()["user"]["status"] == "pending"
+    token = approve.split("token=")[1]
+    done = c.post("/admin/decide", data={"token": token})
+    assert done.status_code == 200
+    assert c.get("/api/me").json()["user"]["status"] == "approved"
+    assert mail.sent[-1][0] == "asha@example.com"
+    assert "approved" in mail.sent[-1][1].lower()
+    again = c.post("/admin/decide", data={"token": reject.split("token=")[1]})
+    assert "already" in again.text.lower()
+    assert c.get("/api/me").json()["user"]["status"] == "approved"
+
+
+def test_bad_token(env):
+    c, *_ = env()
+    assert c.post("/admin/decide", data={"token": "nope"}).status_code == 400
+    assert c.get("/admin/decide?token=nope").status_code == 400
+
+
+def test_reject_emails_applicant(env):
+    c, access, _, mail, _ = env()
+    sign_in(c)
+    request_access(c)
+    rid = access.pending_requests()[0].id
+    r = c.post(f"/admin/requests/{rid}", data={"action": "reject"}, headers=ADMIN)
+    assert r.status_code == 200
+    assert c.get("/api/me").json()["user"]["status"] == "rejected"
+    assert "not approved" in mail.sent[-1][1].lower()
+
+
+# --- chat access and quota ----------------------------------------------------
+
+
+def approved_client(env, **over):
+    c, access, oauth, mail, agent = env(**over)
+    me = sign_in(c)
+    access.update_user(me["user"]["id"], status="approved")
+    return c, access, agent, me["user"]["id"]
+
+
+def test_chat_needs_approval(env):
+    c, *_ = env()
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 401
+    sign_in(c)
+    r = c.post("/api/chat", json={"question": "x"})
+    assert r.status_code == 403
+
+
+def test_quota_counts_successes_only(env):
+    c, access, agent, uid = approved_client(env, limit=2)
+    agent.error = LLMUnavailable("429")
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 503
+    agent.error = None
+    assert c.post("/api/chat", json={"question": "x"}).json()["remaining"] == 1
+    assert c.post("/api/chat", json={"question": "x"}).json()["remaining"] == 0
+    r = c.post("/api/chat", json={"question": "x"})
+    assert r.status_code == 429
+    assert "daily limit" in r.json()["detail"]
+
+
+def test_revoked_user_loses_access_at_once(env):
+    c, access, agent, uid = approved_client(env)
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 200
+    r = c.post(f"/admin/users/{uid}", data={"action": "revoke"}, headers=ADMIN)
+    assert r.status_code == 200
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 403
+
+
+def test_admin_sets_limit(env):
+    c, access, agent, uid = approved_client(env)
+    c.post(f"/admin/users/{uid}", data={"action": "limit", "daily_limit": "1"}, headers=ADMIN)
+    assert access.get_user(uid).daily_limit == 1
+    c.post(f"/admin/users/{uid}", data={"action": "limit", "daily_limit": ""}, headers=ADMIN)
+    assert access.get_user(uid).daily_limit is None
+
+
+def test_admin_basic_auth_still_works_for_chat(env):
+    c, *_ = env()
+    assert c.post("/api/chat", json={"question": "x"}, headers=ADMIN).status_code == 200
+
+
+def test_cross_origin_post_refused(env):
+    c, access, agent, uid = approved_client(env)
+    r = c.post("/api/chat", json={"question": "x"}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+    ok = c.post("/api/chat", json={"question": "x"}, headers={"Origin": "https://rag.example"})
+    assert ok.status_code == 200
+
+
+# --- admin page ---------------------------------------------------------------
+
+
+def test_admin_page_needs_basic_auth_and_escapes(env):
+    c, *_ = env()
+    sign_in(c)
+    request_access(c)
+    assert c.get("/admin").status_code == 401
+    page = c.get("/admin", headers=ADMIN)
+    assert page.status_code == 200
+    assert "&lt;b&gt;Acme&lt;/b&gt;" in page.text
+    assert "<b>Acme</b>" not in page.text
+
+
+def test_admin_post_cross_origin_refused(env):
+    c, access, agent, uid = approved_client(env)
+    r = c.post(
+        f"/admin/users/{uid}",
+        data={"action": "revoke"},
+        headers={**ADMIN, "Origin": "https://evil.example"},
+    )
+    assert r.status_code == 403
+    assert access.get_user(uid).status == "approved"
+
+
+# --- public pages and data ----------------------------------------------------
+
+
+def test_public_pages(env):
+    c, *_ = env()
+    for path in ("/", "/terms", "/privacy"):
+        assert c.get(path).status_code == 200, path
+    assert "personal" in c.get("/terms").text.lower()
+
+
+def test_demo_audit_public_upload_needs_access(env):
+    c, *_ = env()
+    assert c.post("/api/audit", data={"use_demo_snapshot": "true"}).status_code == 200
+    up = c.post("/api/audit", files={"file": ("s.json", DEMO, "application/json")})
+    assert up.status_code == 401
+
+
+def test_examples_and_progress(env, tmp_path):
+    c, *_ = env()
+    assert c.get("/api/examples").json() == []
+    (tmp_path / "examples.json").write_text(json.dumps([{"question": "q", "text": "a"}]))
+    assert c.get("/api/examples").json()[0]["question"] == "q"
+    (tmp_path / "index").mkdir()
+    (tmp_path / "index" / "progress.json").write_text(json.dumps({"embedded": 5, "total": 9}))
+    body = c.get("/healthz").json()
+    assert body["progress"] == {"embedded": 5, "total": 9}
