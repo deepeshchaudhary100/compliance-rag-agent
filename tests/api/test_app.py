@@ -137,3 +137,12 @@ def test_ui_served():
     r = _client().get("/")
     assert r.status_code == 200
     assert "Compliance RAG Agent" in r.text
+
+
+def test_basic_auth_only_prompts_browser_for_chat():
+    # No sign-in providers configured: the owner must still be able to use the UI.
+    c = _client(basic_auth_user="deepesh", basic_auth_password="s3cret")
+    r = c.post("/api/chat", json={"question": "x"})
+    assert r.status_code == 401
+    assert r.headers.get("www-authenticate") == "Basic"
+    assert "not configured" not in r.json()["detail"]

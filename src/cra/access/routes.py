@@ -118,6 +118,9 @@ def install(
             return None
         if oauth.providers:
             raise HTTPException(401, "Sign in to use the live agent.")
+        if settings.basic_auth_user and settings.basic_auth_password:
+            # No sign-in providers yet: let the browser ask for the owner's password.
+            raise HTTPException(401, "Authentication required", {"WWW-Authenticate": "Basic"})
         raise HTTPException(
             401,
             "Authentication is not configured: set BASIC_AUTH_USER and BASIC_AUTH_PASSWORD, "
