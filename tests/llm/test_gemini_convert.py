@@ -26,3 +26,51 @@ def test_embedder_without_key_constructs_lazily(tmp_path):
     emb = GeminiEmbedder(Settings(_env_file=None, gemini_api_key=None))
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
         emb.embed(["x"], task="query")
+
+
+def test_missing_model_is_unavailable_so_the_chain_moves_on():
+    from google.genai import errors
+
+    from cra.config import Settings
+    from cra.llm.base import LLMUnavailable
+    from cra.llm.gemini import GeminiChat
+
+    class Models:
+        def generate_content(self, **kw):
+            raise errors.APIError(404, {"error": {"message": "model not found"}})
+
+    class Client:
+        models = Models()
+
+    chat = GeminiChat(Settings(_env_file=None), client=Client(), model="gemini-old")
+    import pytest
+
+    with pytest.raises(LLMUnavailable, match="gemini-old"):
+        chat.generate([], [])
+
+
+def test_daily_quota_gives_up_without_retry_sleeps():
+    from google.genai import errors
+
+    from cra.config import Settings
+    from cra.llm.base import LLMUnavailable
+    from cra.llm.gemini import GeminiChat
+
+    calls = []
+
+    class Models:
+        def generate_content(self, **kw):
+            calls.append(1)
+            raise errors.APIError(
+                429,
+                {"error": {"message": "Quota exceeded: GenerateRequestsPerDayPerProjectPerModel"}},
+            )
+
+    class Client:
+        models = Models()
+
+    import pytest
+
+    with pytest.raises(LLMUnavailable):
+        GeminiChat(Settings(_env_file=None), client=Client()).generate([], [])
+    assert len(calls) == 1

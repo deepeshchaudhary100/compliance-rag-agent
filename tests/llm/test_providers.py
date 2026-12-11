@@ -122,3 +122,36 @@ def test_eval_benchmarks_one_provider_with_a_fixed_judge():
     assert isinstance(judge, GeminiChat)
     llm, _ = eval_llms(s, None, "gemini")
     assert isinstance(llm, FailoverChat)  # default run uses the production setup
+
+
+def test_gemini_fallback_models_build_a_chain_before_groq():
+    from cra.llm.failover import FallbackChain
+
+    chat = build_chat(
+        _s(
+            gemini_api_key="g",
+            openai_compat_api_key="k",
+            chat_model="gemini-4-hydrogen",
+            gemini_fallback_models="gemini-3.8-flash, gemini-3.5-flash-lite",
+        )
+    )
+    assert isinstance(chat, FallbackChain)
+    names = [getattr(m, "model", None) for m in chat.members]
+    assert names == [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "llama-3.3-70b-versatile",
+    ]
+
+
+def test_fallback_models_skip_duplicates_of_primary():
+    chat = build_chat(
+        _s(
+            gemini_api_key="g",
+            chat_model="m1",
+            gemini_fallback_models="m1,m2",
+            fallback_provider="none",
+        )
+    )
+    assert [m.model for m in chat.members] == ["m1", "m2"]

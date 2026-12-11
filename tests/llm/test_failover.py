@@ -102,3 +102,57 @@ def test_agent_carries_model_onto_assistant_messages(store):
     Agent(llm, HybridRetriever(store), retrieval_mode="hybrid").run("q")
     assistant = [m for m in llm.calls[-1] if m.role == "assistant"]
     assert assistant[0].model == "m1"
+
+
+# --- ordered chain of more than two models ---------------------------------------------
+
+from cra.llm.failover import FallbackChain  # noqa: E402
+
+
+def test_chain_walks_down_until_a_model_answers():
+    a, b, c = _Stub("a", fail=True), _Stub("b", fail=True), _Stub("c")
+    assert FallbackChain([a, b, c]).generate(MSGS, []).text == "c"
+    assert (a.calls, b.calls, c.calls) == (1, 1, 1)
+
+
+def test_chain_skips_members_in_cooldown_and_retries_them_later():
+    clock = _Clock()
+    a, b, c = _Stub("a", fail=True), _Stub("b", fail=True), _Stub("c")
+    chain = FallbackChain([a, b, c], cooldown_s=300, clock=clock)
+    chain.generate(MSGS, [])
+    chain.generate(MSGS, [])
+    assert (a.calls, b.calls, c.calls) == (1, 1, 2)
+    a.fail = False
+    clock.now += 301
+    assert chain.generate(MSGS, []).text == "a"
+
+
+def test_chain_run_never_moves_back_up():
+    clock = _Clock()
+    a, b, c = _Stub("a", fail=True), _Stub("b"), _Stub("c")
+    chain = FallbackChain([a, b, c], cooldown_s=300, clock=clock)
+    first = chain.generate(MSGS, [])
+    a.fail = False
+    clock.now += 600
+    history = MSGS + [Message("assistant", "", model=first.model), Message("tool", "{}")]
+    assert chain.generate(history, []).text == "b"
+
+
+def test_chain_run_can_move_further_down():
+    a, b, c = _Stub("a", fail=True), _Stub("b"), _Stub("c")
+    chain = FallbackChain([a, b, c])
+    first = chain.generate(MSGS, [])
+    b.fail = True
+    history = MSGS + [Message("assistant", "", model=first.model), Message("tool", "{}")]
+    assert chain.generate(history, []).text == "c"
+
+
+def test_chain_all_down_raises_last_error():
+    chain = FallbackChain([_Stub("a", fail=True), _Stub("b", fail=True)])
+    with pytest.raises(LLMUnavailable, match="b down"):
+        chain.generate(MSGS, [])
+
+
+def test_chain_needs_a_member():
+    with pytest.raises(ValueError):
+        FallbackChain([])

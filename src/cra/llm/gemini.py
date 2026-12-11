@@ -8,7 +8,7 @@ from google import genai
 from google.genai import errors, types
 
 from cra.config import Settings
-from cra.llm.base import LLMResponse, Message, ToolCall
+from cra.llm.base import LLMResponse, LLMUnavailable, Message, ToolCall
 from cra.llm.retry import call_with_retry
 from cra.web.search import WebHit
 
@@ -99,10 +99,21 @@ def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content
     return system, contents
 
 
+def is_daily_quota(exc: Exception) -> bool:
+    """A per-day quota will not recover within the retry window, so retrying only wastes time."""
+    return (
+        isinstance(exc, errors.APIError)
+        and exc.code == 429
+        and "perday" in str(exc).lower().replace(" ", "")
+    )
+
+
 class GeminiChat(_LazyClient):
-    def __init__(self, settings: Settings, client: genai.Client | None = None):
+    def __init__(
+        self, settings: Settings, client: genai.Client | None = None, model: str | None = None
+    ):
         super().__init__(settings, client)
-        self.model = settings.chat_model
+        self.model = model or settings.chat_model
 
     def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
         system, contents = to_contents(messages)
@@ -116,12 +127,19 @@ class GeminiChat(_LazyClient):
             else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
-        resp = call_with_retry(
-            lambda: self.client.models.generate_content(
-                model=self.model, contents=contents, config=config
-            ),
-            is_retryable,
-        )
+        try:
+            resp = call_with_retry(
+                lambda: self.client.models.generate_content(
+                    model=self.model, contents=contents, config=config
+                ),
+                is_retryable,
+                give_up=is_daily_quota,
+            )
+        except errors.APIError as exc:
+            if exc.code == 404:
+                # Retired or unknown model: unavailable, so a fallback chain moves on.
+                raise LLMUnavailable(f"model {self.model} is not available: {exc}") from exc
+            raise
         candidate = resp.candidates[0] if resp.candidates else None
         parts = (candidate.content.parts or []) if candidate and candidate.content else []
         text = "".join(p.text for p in parts if p.text and not p.thought) or None

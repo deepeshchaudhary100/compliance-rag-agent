@@ -58,7 +58,9 @@ function answerNode(data) {
 
 function renderAnswer(data) {
   const node = answerNode(data);
-  node.append(el("div", { class: "meta" }, `request ${data.request_id}`));
+  const llm = (data.trace || []).filter((t) => t.type === "llm" && t.model);
+  const model = llm.length ? ` · ${llm[llm.length - 1].model}` : "";
+  node.append(el("div", { class: "meta" }, `request ${data.request_id}${model}`));
   const examples = $("#examples");
   if (examples) examples.remove();
   $("#messages").append(node);

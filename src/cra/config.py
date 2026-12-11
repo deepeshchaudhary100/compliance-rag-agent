@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # Embeddings always use Gemini. "openai_compat" covers Groq, OpenRouter, Cerebras, OpenAI.
     chat_provider: ChatProvider = "gemini"
     fallback_provider: ChatProvider | Literal["none"] = "openai_compat"
+    # More Gemini models to try, in order, after CHAT_MODEL and before FALLBACK_PROVIDER
+    # (comma-separated). Each model has its own free-tier limits. Models must support
+    # function calling: Gemma models do not, so they are not suitable here.
+    gemini_fallback_models: str = ""
     openai_compat_base_url: str = "https://api.groq.com/openai/v1"
     openai_compat_api_key: str | None = None
     openai_compat_model: str = "llama-3.3-70b-versatile"
@@ -63,6 +67,10 @@ class Settings(BaseSettings):
     default_daily_limit: int = 10
     # Bump when the Terms or Privacy Policy change: users accept again at next sign-in.
     terms_version: str = "2026-12-11"
+
+    @property
+    def gemini_fallback_list(self) -> list[str]:
+        return [m.strip() for m in self.gemini_fallback_models.split(",") if m.strip()]
 
     @property
     def app_db(self) -> Path:
