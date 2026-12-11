@@ -2,7 +2,11 @@ services:
   app:
     image: ghcr.io/deepeshchaudhary100/compliance-rag-agent:${IMAGE_TAG:-latest}
     build: .
-    env_file: .env
+    env_file:
+      - .env
+      # Secrets fetched from OCI Vault at deploy time (RAM only); see docs/adr/0008-oci-vault-secrets.md.
+      - path: /run/cra/secrets.env
+        required: false
     volumes:
       - ./data:/app/data
     expose:
