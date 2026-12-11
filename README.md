@@ -92,7 +92,7 @@ No standard or regulation text is stored in this repository. `sources.yaml` list
 
 - The audit reads a snapshot, not a live GCP project; a live mode would build the same snapshot from Cloud Asset Inventory.
 - Five rules only. Control mappings should be reviewed by an assessor before any real use.
-- Free-tier rate limits apply per Google Cloud project (Gemini) and per account (Groq). With both keys set, chat fails over between them; the API returns 503 only when both are unavailable, or when query embeddings (Gemini only) are. Ingest caches embeddings, so a run interrupted by the quota resumes where it stopped.
+- Free-tier rate limits apply per Google Cloud project (Gemini) and per account (Groq). With both keys set, chat fails over between them; the API returns 503 only when both are unavailable, or when query embeddings (Gemini only) are. Ingest sizes embedding batches by tokens and paces them under the free tier's per-minute token limit (`EMBED_TOKENS_PER_MINUTE`, default 25,000). It caches every batch, so a run stopped by the daily quota resumes where it left off.
 
 ## License
 
