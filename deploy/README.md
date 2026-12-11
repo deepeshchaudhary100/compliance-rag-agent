@@ -36,7 +36,16 @@ The script:
 
 Edit `/opt/cra/.env` on the VM (never commit it):
 
-- `GEMINI_API_KEY`: from Google AI Studio.
+- `GEMINI_API_KEY`: from Google AI Studio. Needed for embeddings and web search.
+- `OPENAI_COMPAT_API_KEY` (optional): a free Groq key from console.groq.com. Chat then fails over to Groq when Gemini is rate-limited. Leave it empty to run on Gemini alone.
+
+To add or replace a key without it showing on screen or in shell history:
+
+```bash
+read -rsp "Key: " K; echo
+sed -i "s|^OPENAI_COMPAT_API_KEY=.*|OPENAI_COMPAT_API_KEY=$K|" /opt/cra/.env; unset K
+grep -q '^OPENAI_COMPAT_API_KEY=.' /opt/cra/.env && echo set
+```
 - `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD`: protect the demo so the free key is not drained. Without them the API answers 401 (keep `ALLOW_ANONYMOUS=false` on the server).
 - `DOMAIN`: a domain name pointing at the VM for automatic HTTPS; leave empty for plain HTTP on the IP.
 

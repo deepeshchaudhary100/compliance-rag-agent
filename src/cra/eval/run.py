@@ -169,12 +169,32 @@ def _table(rows: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def eval_llms(settings, chat_provider: str | None, judge_provider: str):
+    """Answer model and judge for a live run.
+
+    With --chat-provider the answers come from that provider alone (no failover), so a
+    benchmark measures one model. The judge is a separate, fixed provider so scores from
+    different answer models are comparable.
+    """
+    from cra.llm.providers import build_chat
+
+    llm = build_chat(settings, chat_provider, None) if chat_provider else build_chat(settings)
+    judge = build_chat(settings, judge_provider, None)
+    return llm, judge
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--modes", default=",".join(MODES))
     ap.add_argument("--out")
+    ap.add_argument(
+        "--chat-provider",
+        choices=["gemini", "openai_compat"],
+        help="benchmark one answer provider (default: the configured primary with failover)",
+    )
+    ap.add_argument("--judge-provider", choices=["gemini", "openai_compat"], default="gemini")
     args = ap.parse_args(argv)
     modes = args.modes.split(",")
     golden, injections = _load("eval/golden.jsonl"), _load("eval/injection.jsonl")
@@ -185,18 +205,21 @@ def main(argv: list[str] | None = None) -> int:
         llm = judge = EchoLLM()
     else:
         from cra.agent.factory import build_store
-        from cra.llm.gemini import GeminiChat
         from cra.retrieval.hybrid import FlashrankReranker
 
         settings = get_settings()
         store = build_store(settings)
-        reranker = FlashrankReranker(cache_dir=str(settings.models_dir))
-        llm = judge = GeminiChat(settings)
+        reranker = FlashrankReranker(
+            model=settings.rerank_model, cache_dir=str(settings.models_dir)
+        )
+        llm, judge = eval_llms(settings, args.chat_provider, args.judge_provider)
+        answer_label = args.chat_provider or f"{settings.chat_provider} (+failover)"
     retriever = HybridRetriever(store, reranker)
 
     sections = [
         f"# Eval results\n\nRun: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
-        f"{' (offline fakes, not a quality measure)' if args.offline else ''}. "
+        f"{' (offline fakes, not a quality measure)' if args.offline else ''}"
+        f"{'' if args.offline else f'. Answers: {answer_label}, judge: {args.judge_provider}'}. "
         f"{sum(r['answerable'] for r in golden)} answerable + "
         f"{sum(not r['answerable'] for r in golden)} unanswerable questions, k={K}.\n"
     ]

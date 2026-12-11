@@ -77,7 +77,7 @@ sudo systemctl enable --now cra-update.timer
 cat <<MSG
 
 Next steps (see deploy/README.md):
-  1. Edit $APP_DIR/.env: GEMINI_API_KEY, BASIC_AUTH_USER, BASIC_AUTH_PASSWORD, DOMAIN (optional).
+  1. Edit $APP_DIR/.env: GEMINI_API_KEY, BASIC_AUTH_USER, BASIC_AUTH_PASSWORD, DOMAIN and OPENAI_COMPAT_API_KEY (optional).
   2. Copy the PCI DSS PDF to $APP_DIR/data/raw/pci-dss-v4.pdf (optional but recommended).
   3. cd $APP_DIR && docker compose pull && docker compose up -d
   4. docker compose run --rm app python scripts/fetch_corpus.py

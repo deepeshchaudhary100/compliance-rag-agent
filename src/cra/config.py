@@ -7,13 +7,25 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RetrievalMode = Literal["dense", "hybrid", "hybrid_rerank"]
+ChatProvider = Literal["gemini", "openai_compat"]
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     gemini_api_key: str | None = None
-    chat_model: str = "gemini-2.5-flash"
+    # Gemini chat model (also used for grounded web search). Google recommends 3.x for new
+    # projects; 2.5 models are limited to projects that already used them.
+    chat_model: str = "gemini-3.8-flash"
+    # Which provider answers chat, and which takes over when it is rate-limited or down.
+    # Embeddings always use Gemini. "openai_compat" covers Groq, OpenRouter, Cerebras, OpenAI.
+    chat_provider: ChatProvider = "gemini"
+    fallback_provider: ChatProvider | Literal["none"] = "openai_compat"
+    openai_compat_base_url: str = "https://api.groq.com/openai/v1"
+    openai_compat_api_key: str | None = None
+    openai_compat_model: str = "llama-3.3-70b-versatile"
+    # Seconds to keep sending chat to the fallback after the primary fails.
+    failover_cooldown_s: float = 300.0
     embed_model: str = "gemini-embedding-001"
     data_dir: Path = Path("data")
     models_dir: Path = Path("data/models")

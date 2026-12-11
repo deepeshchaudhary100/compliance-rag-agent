@@ -1,0 +1,229 @@
+import json
+
+import httpx
+import pytest
+
+from cra.config import Settings
+from cra.llm.base import LLMUnavailable, Message, ToolCall
+from cra.llm.openai_compat import OpenAICompatChat, to_openai_messages
+
+TOOLS = [
+    {
+        "name": "search_controls",
+        "description": "Search the indexed standards.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    }
+]
+
+
+def _settings(**kw) -> Settings:
+    base = dict(
+        _env_file=None,
+        openai_compat_api_key="test-key",
+        openai_compat_base_url="https://llm.example/v1",
+        openai_compat_model="llama-test",
+    )
+    return Settings(**{**base, **kw})
+
+
+def _chat(handler, **kw) -> OpenAICompatChat:
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return OpenAICompatChat(_settings(**kw), http=client, sleep=lambda s: None)
+
+
+def _reply(message: dict, usage: dict | None = None) -> httpx.Response:
+    body = {"choices": [{"message": message}], "usage": usage or {}}
+    return httpx.Response(200, json=body)
+
+
+def test_to_openai_messages_assigns_matching_tool_call_ids():
+    msgs = to_openai_messages(
+        [
+            Message("system", "be careful"),
+            Message("user", "hi"),
+            Message(
+                "assistant",
+                "",
+                tool_calls=[
+                    ToolCall("search_controls", {"query": "a"}),
+                    ToolCall("web_search", {"query": "b"}),
+                ],
+            ),
+            Message("tool", '{"results": []}', tool_name="search_controls"),
+            Message("tool", '{"results": [1]}', tool_name="web_search"),
+        ]
+    )
+    assert [m["role"] for m in msgs] == ["system", "user", "assistant", "tool", "tool"]
+    calls = msgs[2]["tool_calls"]
+    assert [c["function"]["name"] for c in calls] == ["search_controls", "web_search"]
+    assert json.loads(calls[0]["function"]["arguments"]) == {"query": "a"}
+    assert msgs[3]["tool_call_id"] == calls[0]["id"]
+    assert msgs[4]["tool_call_id"] == calls[1]["id"]
+    assert calls[0]["id"] != calls[1]["id"]
+
+
+def test_to_openai_messages_ignores_raw_from_another_provider():
+    foreign_raw = object()  # e.g. a Gemini Content left from a turn before failover
+    msgs = to_openai_messages([Message("assistant", "hello", raw=foreign_raw)])
+    assert msgs == [{"role": "assistant", "content": "hello"}]
+
+
+def test_to_openai_messages_replays_own_raw_with_its_ids():
+    raw = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "call_xyz",
+                "type": "function",
+                "function": {"name": "search_controls", "arguments": "{}"},
+            }
+        ],
+    }
+    msgs = to_openai_messages(
+        [
+            Message("assistant", "", tool_calls=[ToolCall("search_controls", {})], raw=raw),
+            Message("tool", "{}", tool_name="search_controls"),
+        ]
+    )
+    assert msgs[0] is raw
+    assert msgs[1]["tool_call_id"] == "call_xyz"
+
+
+def test_generate_parses_text_tool_calls_usage_and_model():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers["authorization"]
+        seen["body"] = json.loads(request.content)
+        return _reply(
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "search_controls",
+                            "arguments": '{"query": "least privilege"}',
+                        },
+                    }
+                ],
+            },
+            usage={"prompt_tokens": 12, "completion_tokens": 3},
+        )
+
+    resp = _chat(handler).generate([Message("user", "q")], TOOLS)
+    assert seen["url"] == "https://llm.example/v1/chat/completions"
+    assert seen["auth"] == "Bearer test-key"
+    assert seen["body"]["model"] == "llama-test"
+    assert seen["body"]["tools"][0] == {"type": "function", "function": TOOLS[0]}
+    assert resp.text is None
+    assert resp.tool_calls == [ToolCall("search_controls", {"query": "least privilege"})]
+    assert resp.usage == {"input_tokens": 12, "output_tokens": 3}
+    assert resp.model == "openai_compat:llama-test"
+    assert resp.raw["tool_calls"][0]["id"] == "c1"
+    assert set(resp.raw) <= {"role", "content", "tool_calls"}
+
+
+def test_generate_without_tools_sends_no_tools_key():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return _reply({"role": "assistant", "content": "plain answer"})
+
+    resp = _chat(handler).generate([Message("user", "q")], [])
+    assert "tools" not in seen["body"]
+    assert resp.text == "plain answer"
+
+
+def test_malformed_tool_arguments_become_empty_args():
+    def handler(request):
+        return _reply(
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {"name": "search_controls", "arguments": "{not json"},
+                    }
+                ],
+            }
+        )
+
+    resp = _chat(handler).generate([Message("user", "q")], TOOLS)
+    assert resp.tool_calls == [ToolCall("search_controls", {})]
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_retryable_status_raises_llm_unavailable_after_retries(status):
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(status, json={"error": {"message": "slow down"}})
+
+    with pytest.raises(LLMUnavailable):
+        _chat(handler).generate([Message("user", "q")], TOOLS)
+    assert len(calls) == 3
+
+
+def test_retry_then_success():
+    responses = [
+        httpx.Response(429, json={}),
+        _reply({"role": "assistant", "content": "ok"}),
+    ]
+
+    def handler(request):
+        return responses.pop(0)
+
+    assert _chat(handler).generate([Message("user", "q")], TOOLS).text == "ok"
+
+
+def test_failed_tool_generation_400_is_retried():
+    # Groq answers 400 tool_use_failed when the model writes a malformed tool call;
+    # generation is stochastic, so another attempt usually succeeds.
+    responses = [
+        httpx.Response(400, json={"error": {"code": "tool_use_failed", "message": "bad"}}),
+        _reply({"role": "assistant", "content": "ok"}),
+    ]
+
+    def handler(request):
+        return responses.pop(0)
+
+    assert _chat(handler).generate([Message("user", "q")], TOOLS).text == "ok"
+
+
+def test_auth_error_is_not_retried_and_not_hidden():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(401, json={"error": {"message": "invalid key"}})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _chat(handler).generate([Message("user", "q")], TOOLS)
+    assert len(calls) == 1
+
+
+def test_timeout_is_retryable():
+    def handler(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(LLMUnavailable):
+        _chat(handler).generate([Message("user", "q")], TOOLS)
+
+
+def test_missing_key_fails_on_use_not_on_construction():
+    chat = OpenAICompatChat(_settings(openai_compat_api_key=None))
+    with pytest.raises(RuntimeError, match="OPENAI_COMPAT_API_KEY"):
+        chat.generate([Message("user", "q")], TOOLS)

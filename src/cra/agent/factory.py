@@ -5,7 +5,8 @@ import sys
 from cra.agent.agent import Agent
 from cra.config import Settings, get_settings
 from cra.index.store import IndexStore
-from cra.llm.gemini import GeminiChat, GeminiEmbedder, GeminiWebSearch
+from cra.llm.gemini import GeminiEmbedder, GeminiWebSearch
+from cra.llm.providers import build_chat
 from cra.logging import get_logger
 from cra.retrieval.hybrid import FlashrankReranker, HybridRetriever
 
@@ -28,7 +29,7 @@ def build_agent(settings: Settings, store: IndexStore | None = None) -> Agent:
     retriever = HybridRetriever(store or build_store(settings), reranker)
     web = GeminiWebSearch(settings) if settings.web_search_enabled else None
     return Agent(
-        GeminiChat(settings), retriever, retrieval_mode=settings.retrieval_mode, web_searcher=web
+        build_chat(settings), retriever, retrieval_mode=settings.retrieval_mode, web_searcher=web
     )
 
 

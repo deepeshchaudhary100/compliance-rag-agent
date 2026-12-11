@@ -16,6 +16,7 @@ Please open a private security advisory on this repository (Security → Advisor
 - **Container.** Multi-stage image, non-root user (uid 10001), read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, PID and memory limits.
 - **Supply chain.** CI runs `pip-audit` and a Trivy image scan (fails on fixable critical CVEs) before publishing a multi-arch image; Dependabot keeps actions, Python packages and the base image current.
 - **Deployment.** The VM pulls new images itself (systemd timer); CI holds no SSH keys or server credentials. SSH on the VM stays restricted to the owner's IP.
+- **Model providers.** Chat may go to Gemini or an OpenAI-compatible provider (Groq by default). Free tiers may log prompts, so only public standard text, the user's question and computed findings are sent; never secrets. Failover triggers only on availability errors, so an invalid key fails loudly instead of silently switching provider.
 - **Secrets.** Only in `.env` on the server (mode 600). Never in the repository or CI.
 
 ## Accepted risks
