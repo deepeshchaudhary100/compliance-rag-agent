@@ -359,3 +359,12 @@ def test_examples_and_progress(env, tmp_path):
     (tmp_path / "index" / "progress.json").write_text(json.dumps({"embedded": 5, "total": 9}))
     body = c.get("/healthz").json()
     assert body["progress"] == {"embedded": 5, "total": 9}
+
+
+def test_legal_pages_show_current_terms_version():
+    from pathlib import Path
+
+    version = Settings(_env_file=None).terms_version
+    static = Path("src/cra/api/static")
+    for page in ("terms.html", "privacy.html"):
+        assert f"Version {version}" in (static / page).read_text(), page
