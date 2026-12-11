@@ -35,17 +35,24 @@ def build_chat(
     primary = provider or settings.chat_provider
     backup = settings.fallback_provider if fallback is _UNSET else fallback
     members: list[LLMClient] = [_single(settings, primary)]
-    if primary == "gemini":
-        seen = {settings.chat_model}
-        for model in settings.gemini_fallback_list:
+    seen = {settings.chat_model} if primary == "gemini" else set()
+
+    def add_gemini(models: list[str]) -> None:
+        if not settings.gemini_api_key and primary != "gemini":
+            return
+        for model in models:
             if model not in seen:
                 seen.add(model)
                 members.append(GeminiChat(settings, model=model))
+
+    if primary == "gemini":
+        add_gemini(settings.gemini_fallback_list)
     if backup not in (None, "none") and backup != primary:
         if _has_key(settings, backup):
             members.append(_single(settings, backup))
         else:
             log.info("llm_fallback_disabled", fallback=backup, reason="no API key set")
+    add_gemini(settings.gemini_last_resort_list)
     if len(members) == 1:
         return members[0]
     if len(members) == 2:

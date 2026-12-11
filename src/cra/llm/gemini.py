@@ -68,6 +68,38 @@ class GeminiEmbedder(_LazyClient):
         return out
 
 
+def to_text_contents(messages: list[Message]) -> list[types.Content]:
+    """Plain-text contents for models without tools or system instructions (Gemma).
+
+    The system prompt goes at the top of the first user turn; tool calls and tool results
+    become text, so a run can continue on such a model. Same-role turns are merged.
+    """
+    system = "\n\n".join(m.content for m in messages if m.role == "system" and m.content)
+    turns: list[tuple[str, str]] = []
+    for m in messages:
+        if m.role == "system":
+            continue
+        if m.role == "assistant":
+            text = m.content or ""
+            for c in m.tool_calls:
+                text += f"\n[called {c.name} with {json.dumps(c.args)}]"
+            role, text = "model", text.strip() or "(no text)"
+        elif m.role == "tool":
+            role, text = "user", f"Result of {m.tool_name or 'tool'}: {m.content}"
+        else:
+            role, text = "user", m.content
+        if turns and turns[-1][0] == role:
+            turns[-1] = (role, f"{turns[-1][1]}\n\n{text}")
+        else:
+            turns.append((role, text))
+    if system:
+        if turns and turns[0][0] == "user":
+            turns[0] = ("user", f"{system}\n\n{turns[0][1]}")
+        else:
+            turns.insert(0, ("user", system))
+    return [types.Content(role=r, parts=[types.Part.from_text(text=t)]) for r, t in turns]
+
+
 def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content]]:
     """Convert provider-neutral messages into Gemini contents plus the system instruction."""
     system: str | None = None
@@ -114,9 +146,15 @@ class GeminiChat(_LazyClient):
     ):
         super().__init__(settings, client)
         self.model = model or settings.chat_model
+        # Gemma models on the Gemini API take neither function declarations nor a system
+        # instruction; they still help as a last resort, answering from general knowledge.
+        self.supports_tools = not self.model.startswith("gemma")
 
     def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
-        system, contents = to_contents(messages)
+        if self.supports_tools:
+            system, contents = to_contents(messages)
+        else:
+            system, contents, tools = None, to_text_contents(messages), []
         config = types.GenerateContentConfig(
             system_instruction=system,
             temperature=0.1,

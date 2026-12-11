@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # (comma-separated). Each model has its own free-tier limits. Models must support
     # function calling: Gemma models do not, so they are not suitable here.
     gemini_fallback_models: str = ""
+    # Tried after FALLBACK_PROVIDER, as a last resort (comma-separated). Gemma models are
+    # allowed here: they run without tools, so they answer from general knowledge only.
+    gemini_last_resort_models: str = ""
     openai_compat_base_url: str = "https://api.groq.com/openai/v1"
     openai_compat_api_key: str | None = None
     openai_compat_model: str = "llama-3.3-70b-versatile"
@@ -71,6 +74,10 @@ class Settings(BaseSettings):
     @property
     def gemini_fallback_list(self) -> list[str]:
         return [m.strip() for m in self.gemini_fallback_models.split(",") if m.strip()]
+
+    @property
+    def gemini_last_resort_list(self) -> list[str]:
+        return [m.strip() for m in self.gemini_last_resort_models.split(",") if m.strip()]
 
     @property
     def app_db(self) -> Path:
