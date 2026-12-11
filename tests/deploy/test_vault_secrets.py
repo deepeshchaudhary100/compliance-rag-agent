@@ -10,7 +10,10 @@ SCRIPT = Path("deploy/vault-secrets.sh").resolve()
 
 FAKE_OCI = r"""#!/usr/bin/env bash
 # Minimal stand-in for the OCI CLI: secrets live as files in $FAKE_VAULT.
-args=("$@"); get() { for ((i=0;i<${#args[@]};i++)); do [[ ${args[i]} == "$1" ]] && echo "${args[i+1]}"; done; }
+args=("$@")
+get() {
+  for ((i=0;i<${#args[@]};i++)); do [[ ${args[i]} == "$1" ]] && echo "${args[i+1]}"; done
+}
 echo "$*" >> "$FAKE_VAULT/.calls"
 case "$*" in
   *get-secret-bundle-by-name*)
@@ -20,7 +23,8 @@ case "$*" in
   *create-base64*|*update-base64*)
     name=$(get --secret-name); [[ -n $name ]] || name=$(get --secret-id)
     json=$(get --from-json); json=${json#file://}
-    sed -E 's/.*"secretContentContent": "([^"]*)".*/\1/' "$json" | base64 -d > "$FAKE_VAULT/$name" ;;
+    sed -E 's/.*"secretContentContent": "([^"]*)".*/\1/' "$json" \
+      | base64 -d > "$FAKE_VAULT/$name" ;;
   *) exit 3 ;;
 esac
 """
