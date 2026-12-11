@@ -18,9 +18,7 @@ from cra.retrieval.hybrid import HybridRetriever, Mode
 from cra.web.search import WebSearcher
 
 DONT_KNOW = "I don't know based on the indexed sources."
-GENERAL_LABEL = (
-    "_General answer: not from the indexed standards. Verify before relying on it._"
-)
+GENERAL_LABEL = "General answer, not from the indexed standards. Verify before relying on it."
 AnswerMode = Literal["grounded", "open"]
 _BRACKET = re.compile(r"\[([^\[\]]+)\]")
 _CHUNK_ID = re.compile(r"^[a-z0-9][a-z0-9\-]*:[^\s:]+:\d+$")
