@@ -102,6 +102,12 @@ Static pages `/terms`, `/privacy` and `/refund`, linked in the footer and from t
 - Payments are voluntary contributions for a larger quota. **No refunds**, except where the law requires one.
 - Privacy: what is stored (name, email, provider ID, company, role, purpose, usage counts, UTR); questions and uploaded snapshots go to the AI provider (Gemini or Groq) to produce answers; nothing is sold; email the contact address to have your data deleted.
 - Contact: `support@vexibit.com`.
+- Also in the Terms: no warranty of any kind; liability capped at the amount the user paid in the last 30 days; the user indemnifies the owner for misuse; acceptable use (no confidential, client or personal data in questions or uploads; no illegal use; no scraping or reselling); 18+ only; the owner may suspend any account; terms may change, with the version and date shown; Indian law, courts at Ghaziabad (U.P.); a grievance contact that replies within 30 days.
+
+### Consent on the sign-in page (clickwrap)
+- The sign-in page shows a short summary (personal research tool, not advice, as-is, no refunds) and an unticked checkbox "I am 18+ and agree to the Terms, Privacy Policy and Refund Policy". The Google and GitHub buttons stay disabled until it is ticked.
+- Each acceptance is stored in `consents(user_id, terms_version, accepted_at, ip, user_agent)`. When `TERMS_VERSION` changes, users must accept again on their next sign-in.
+- The pages are versioned files in the repo, so every past version can be shown later.
 
 ## Left to the builder
 - Exact visual styling, within the existing CSS approach (no framework).
