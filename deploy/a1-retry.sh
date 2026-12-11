@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Try to launch an Always Free Ampere A1 VM; run every few minutes by cra-a1-retry.timer.
+#
+# Free-tier A1 capacity is often "Out of host capacity"; it frees up at random times, so
+# the launch is retried until it works. Authentication is the VM's instance principal
+# (dynamic group + policy), so no API key is stored anywhere.
+#
+# Stays inside Always Free: one A1 instance, at most 4 OCPU / 24 GB, 50 GB boot volume.
+# Stops for good (and disables its timer) once any A1 instance exists in the compartment.
+set -euo pipefail
+
+STATE_DIR=/var/lib/cra-a1
+NAME=cra-a1
+BOOT_GB=50
+SHAPES=("4 24" "2 12")  # OCPUs and GB of memory, largest first
+
+mkdir -p "$STATE_DIR"
+if [[ -f "$STATE_DIR/done" ]]; then
+  echo "already done: $(cat "$STATE_DIR/done")"
+  exit 0
+fi
+
+export OCI_CLI_AUTH=instance_principal
+export OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING=True
+imds() { curl -fsS -H "Authorization: Bearer Oracle" "http://169.254.169.254/opc/v2/$1"; }
+
+meta=$(imds instance/)
+self_id=$(jq -r .id <<<"$meta")
+compartment=$(jq -r .compartmentId <<<"$meta")
+home_ad=$(jq -r .availabilityDomain <<<"$meta")
+ssh_keys=$(jq -r '.metadata.ssh_authorized_keys // empty' <<<"$meta")
+
+finish() {
+  echo "$1" >"$STATE_DIR/done"
+  echo "DONE: $1"
+  systemctl disable --now cra-a1-retry.timer >/dev/null 2>&1 || true
+}
+
+# Never create a second A1 instance (Always Free allows 4 OCPU in total).
+existing=$(oci compute instance list --compartment-id "$compartment" --all \
+  --query "data[?shape=='VM.Standard.A1.Flex' && \"lifecycle-state\"!='TERMINATED' && \"lifecycle-state\"!='TERMINATING'].id | [0]" \
+  --raw-output 2>/dev/null || true)
+if [[ -n "$existing" && "$existing" != "null" ]]; then
+  finish "A1 instance exists: $existing"
+  exit 0
+fi
+
+subnet=$(oci compute vnic-attachment list --compartment-id "$compartment" --instance-id "$self_id" \
+  --query 'data[0]."subnet-id"' --raw-output)
+image=$(oci compute image list --compartment-id "$compartment" --operating-system "Oracle Linux" \
+  --operating-system-version 9 --shape VM.Standard.A1.Flex --sort-by TIMECREATED \
+  --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
+mapfile -t ads < <(oci iam availability-domain list --compartment-id "$compartment" \
+  --query 'data[].name' --raw-output 2>/dev/null | jq -r '.[]' 2>/dev/null || true)
+[[ ${#ads[@]} -gt 0 ]] || ads=("$home_ad")
+
+keyfile=$(mktemp)
+trap 'rm -f "$keyfile"' EXIT
+printf '%s\n' "$ssh_keys" >"$keyfile"
+
+for ad in "${ads[@]}"; do
+  for shape in "${SHAPES[@]}"; do
+    read -r ocpus mem <<<"$shape"
+    echo "trying $ocpus OCPU / ${mem} GB in $ad"
+    if out=$(oci compute instance launch \
+        --compartment-id "$compartment" --availability-domain "$ad" \
+        --shape VM.Standard.A1.Flex \
+        --shape-config "{\"ocpus\": $ocpus, \"memoryInGBs\": $mem}" \
+        --image-id "$image" --subnet-id "$subnet" --assign-public-ip true \
+        --boot-volume-size-in-gbs "$BOOT_GB" --display-name "$NAME" \
+        --ssh-authorized-keys-file "$keyfile" \
+        --query 'data.id' --raw-output 2>&1); then
+      finish "launched $out ($ocpus OCPU / ${mem} GB, $ad)"
+      exit 0
+    fi
+    reason=$(grep -oE 'Out of host capacity|LimitExceeded|NotAuthorized[A-Za-z]*|"message": "[^"]*"' <<<"$out" | head -1)
+    echo "not yet: ${reason:-$(tail -c 300 <<<"$out")}"
+    if grep -q 'NotAuthorized' <<<"$out"; then
+      echo "the dynamic group or policy is missing; fix it and the next run retries" >&2
+      exit 1
+    fi
+  done
+done

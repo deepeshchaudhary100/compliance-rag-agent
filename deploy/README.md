@@ -85,3 +85,26 @@ The report lands in the mounted data folder. Commit it to `eval/results.md` in t
 Merges to `main` reach the VM within about 5 minutes through `cra-update.timer`. Check it with `systemctl list-timers cra-update.timer` and `journalctl -u cra-update.service`.
 
 To roll back, set `IMAGE_TAG=<older commit sha>` in `/opt/cra/.env`, then run `docker compose up -d`. Remove the line to follow `latest` again.
+
+## Moving to an Ampere A1 VM (Always Free, 4 OCPU / 24 GB)
+
+Free-tier A1 capacity is often "Out of host capacity". The small VM can retry the launch every 5 minutes by itself, using its instance principal, so no API key is stored anywhere.
+
+1. In OCI Cloud Shell, create a dynamic group for the small VM and a policy (root compartment):
+
+   ```bash
+   VM=$(oci compute instance list -c "$OCI_TENANCY" --lifecycle-state RUNNING \
+     --query "data[?shape=='VM.Standard.E2.1.Micro'].id | [0]" --raw-output)
+   oci iam dynamic-group create --name cra-a1-launcher \
+     --description "Small VM that retries the A1 launch" \
+     --matching-rule "ALL {instance.id = '$VM'}"
+   oci iam policy create -c "$OCI_TENANCY" --name cra-a1-launch \
+     --description "Let the small VM launch the Always Free A1 VM" \
+     --statements '["Allow dynamic-group cra-a1-launcher to manage instance-family in tenancy","Allow dynamic-group cra-a1-launcher to use volume-family in tenancy","Allow dynamic-group cra-a1-launcher to use virtual-network-family in tenancy","Allow dynamic-group cra-a1-launcher to inspect compartments in tenancy"]'
+   ```
+
+2. On the small VM: `curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/a1-retry-setup.sh | sudo bash`
+3. Watch it: `journalctl -u cra-a1-retry.service -f`. Once an A1 instance exists the timer disables itself.
+4. Run `oci-setup.sh` on the new VM, copy `/opt/cra/.env` and `/opt/cra/data`, point the DNS record at the new IP, then terminate the small VM and delete the policy and dynamic group.
+
+The script launches at most one A1 instance (4 OCPU / 24 GB, falling back to 2 / 12) with a 50 GB boot volume, which stays inside the Always Free limits.
