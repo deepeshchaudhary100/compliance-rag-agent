@@ -23,7 +23,11 @@ def main() -> int:
         return 1
     for source_id, n in Counter(c.source_id for c in chunks).items():
         print(f"[chunks] {source_id}: {n}")
-    IndexStore(settings.index_dir, GeminiEmbedder(settings)).build(chunks)
+    IndexStore(
+        settings.index_dir,
+        GeminiEmbedder(settings),
+        tokens_per_minute=settings.embed_tokens_per_minute,
+    ).build(chunks)
     print(f"[ok] indexed {len(chunks)} chunks into {settings.index_dir}")
     return 0
 

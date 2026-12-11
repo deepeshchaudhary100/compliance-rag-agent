@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Seconds to keep sending chat to the fallback after the primary fails.
     failover_cooldown_s: float = 300.0
     embed_model: str = "gemini-embedding-001"
+    # Embedding tokens sent per minute during ingest (free tier allows 30,000; 0 = no pacing).
+    embed_tokens_per_minute: int = 25_000
     data_dir: Path = Path("data")
     models_dir: Path = Path("data/models")
     basic_auth_user: str | None = None

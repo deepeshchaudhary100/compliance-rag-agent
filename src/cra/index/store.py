@@ -8,6 +8,9 @@ import hashlib
 import json
 import re
 import threading
+import time
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 import chromadb
@@ -27,14 +30,78 @@ def tokenize(text: str) -> list[str]:
     return _TOKEN.findall(text.lower())
 
 
+def estimate_tokens(text: str) -> int:
+    """Upper-bound token estimate (about 3 characters per token for dense standards text)."""
+    return len(text) // 3 + 1
+
+
+def token_batches(
+    texts: list[str], indices: list[int], max_tokens: int, max_items: int
+) -> list[list[int]]:
+    """Group indices so each batch stays under max_tokens and max_items (a lone oversized
+    text still gets a batch of its own)."""
+    batches: list[list[int]] = []
+    current: list[int] = []
+    used = 0
+    for i in indices:
+        n = estimate_tokens(texts[i])
+        if current and (used + n > max_tokens or len(current) >= max_items):
+            batches.append(current)
+            current, used = [], 0
+        current.append(i)
+        used += n
+    if current:
+        batches.append(current)
+    return batches
+
+
+class TokenPacer:
+    """Keep the tokens sent in any 60-second window under a per-minute limit (0 = off)."""
+
+    def __init__(
+        self,
+        tokens_per_minute: int,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self.limit = tokens_per_minute
+        self._clock = clock
+        self._sleep = sleep
+        self._sent: deque[tuple[float, int]] = deque()
+
+    def acquire(self, tokens: int) -> None:
+        if self.limit <= 0:
+            return
+        while True:
+            now = self._clock()
+            while self._sent and self._sent[0][0] <= now - 60:
+                self._sent.popleft()
+            used = sum(n for _, n in self._sent)
+            if not self._sent or used + tokens <= self.limit:
+                break
+            self._sleep(self._sent[0][0] + 60 - now)
+        self._sent.append((self._clock(), tokens))
+
+
 def _embedder_id(embedder: Embedder) -> str:
     return f"{type(embedder).__name__}:{getattr(embedder, 'model', '')}"
 
 
 class IndexStore:
-    def __init__(self, path: Path, embedder: Embedder):
+    def __init__(
+        self,
+        path: Path,
+        embedder: Embedder,
+        tokens_per_minute: int = 0,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.path = Path(path)
         self.embedder = embedder
+        # Free-tier embedding quotas are per minute in tokens: a batch above the limit can
+        # never succeed, so batches are sized to 80% of it and sends are paced.
+        self._pacer = TokenPacer(tokens_per_minute, clock, sleep)
+        self._batch_tokens = int(tokens_per_minute * 0.8) if tokens_per_minute > 0 else 10**9
         self._lock = threading.Lock()
         self._loaded_mtime: int | None = None
         self._chunks: dict[str, Chunk] = {}
@@ -79,8 +146,8 @@ class IndexStore:
                     row = json.loads(line)
                     cache[row["k"]] = row["v"]
         todo = [i for i, k in enumerate(keys) if k not in cache]
-        for start in range(0, len(todo), _EMBED_BATCH):
-            batch = todo[start : start + _EMBED_BATCH]
+        for batch in token_batches(texts, todo, self._batch_tokens, _EMBED_BATCH):
+            self._pacer.acquire(sum(estimate_tokens(texts[i]) for i in batch))
             vectors = self.embedder.embed([texts[i] for i in batch], task="document")
             with self._cache_file.open("a") as f:  # persisted per batch: a rerun resumes
                 for i, vec in zip(batch, vectors, strict=True):
