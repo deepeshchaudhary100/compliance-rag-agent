@@ -88,7 +88,7 @@ To roll back, set `IMAGE_TAG=<older commit sha>` in `/opt/cra/.env`, then run `d
 
 ## Moving to an Ampere A1 VM (Always Free, 4 OCPU / 24 GB)
 
-Free-tier A1 capacity is often "Out of host capacity". The small VM can retry the launch every 5 minutes by itself, using its instance principal, so no API key is stored anywhere.
+Free-tier A1 capacity is often "Out of host capacity". The small VM can retry the launch every 10 minutes by itself (one launch request per run, alternating 4/24 and 2/12), using its instance principal, so no API key is stored anywhere.
 
 1. In OCI Cloud Shell, create a dynamic group for the small VM and a policy (root compartment):
 
