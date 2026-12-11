@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     retrieval_mode: RetrievalMode = "hybrid_rerank"
     # TinyBERT (ms-marco-TinyBERT-L-2-v2, ~4 MB) suits 1 GB VMs; MiniLM is more accurate.
     rerank_model: str = "ms-marco-MiniLM-L-12-v2"
+    # Lets the agent search the web (Gemini grounding with Google Search) for current facts.
+    web_search_enabled: bool = True
 
     @property
     def index_dir(self) -> Path:

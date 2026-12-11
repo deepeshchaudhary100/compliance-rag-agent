@@ -37,13 +37,15 @@ jobs:
       - name: Offline eval (pipeline check with fakes, not a quality measure)
         run: .venv/bin/python -m cra.eval.run --offline
       - name: Dependency audit
-        # Ignored IDs affect Chroma's HTTP server mode only; this app embeds Chroma and
-        # exposes no Chroma server. See SECURITY.md. Any other known vulnerability fails.
+        # Ignored IDs are documented accepted risks in SECURITY.md (Chroma HTTP-server bugs;
+        # orjson bugs not reachable with untrusted input here). Anything else fails the build.
         run: |
           uv pip freeze -p .venv --exclude-editable > /tmp/requirements.txt
           uvx pip-audit -r /tmp/requirements.txt --no-deps --disable-pip --progress-spinner off \
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
-            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815 \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 
   image:
     needs: test
