@@ -10,6 +10,7 @@ from google.genai import errors, types
 from cra.config import Settings
 from cra.llm.base import LLMResponse, Message, ToolCall
 from cra.llm.retry import call_with_retry
+from cra.web.search import WebHit
 
 EMBED_DIM = 768
 _BATCH = 100
@@ -141,3 +142,55 @@ class GeminiChat(_LazyClient):
         return LLMResponse(
             text=text, tool_calls=calls, usage=usage, raw=candidate.content if candidate else None
         )
+
+
+def parse_grounded(resp: types.GenerateContentResponse) -> list[WebHit]:
+    """One hit per web source, with the answer sentences that source supports."""
+    if not resp.candidates:
+        return []
+    meta = resp.candidates[0].grounding_metadata
+    if meta is None or not meta.grounding_chunks:
+        return []
+    texts: dict[int, list[str]] = {}
+    for support in meta.grounding_supports or []:
+        segment = (support.segment.text or "").strip() if support.segment else ""
+        for i in support.grounding_chunk_indices or []:
+            if segment and segment not in texts.setdefault(i, []):
+                texts[i].append(segment)
+    hits = []
+    for i, chunk in enumerate(meta.grounding_chunks):
+        if chunk.web is None or not chunk.web.uri:
+            continue
+        hits.append(
+            WebHit(
+                title=chunk.web.title or chunk.web.uri,
+                url=chunk.web.uri,
+                text=" ".join(texts.get(i, [])),
+            )
+        )
+    return [h for h in hits if h.text]
+
+
+class GeminiWebSearch(_LazyClient):
+    """Web search through a separate grounded call: Gemini does not allow the Google Search
+    tool and function calling in the same request."""
+
+    def __init__(self, settings: Settings, client: genai.Client | None = None):
+        super().__init__(settings, client)
+        self.model = settings.chat_model
+
+    def search(self, query: str) -> list[WebHit]:
+        config = types.GenerateContentConfig(
+            tools=[types.Tool(google_search=types.GoogleSearch())], temperature=1.0
+        )
+        prompt = (
+            "Search the web and report the facts relevant to this query, with dates where "
+            f"known. Query: {query}"
+        )
+        resp = call_with_retry(
+            lambda: self.client.models.generate_content(
+                model=self.model, contents=prompt, config=config
+            ),
+            is_retryable,
+        )
+        return parse_grounded(resp)

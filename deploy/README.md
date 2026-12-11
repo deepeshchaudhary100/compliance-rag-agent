@@ -46,7 +46,10 @@ Edit `/opt/cra/.env` on the VM (never commit it):
 cd /opt/cra
 docker compose pull && docker compose up -d
 docker compose run --rm app python scripts/fetch_corpus.py
-# optional: copy the PCI DSS PDF to /opt/cra/data/raw/pci-dss-v4.pdf first
+# If fetch reports "[fail] ... not a PDF" (a site served a bot-protection page), download that
+# PDF in your browser and copy it to the path it names, e.g.
+#   scp -i <key> rbi.pdf opc@<ip>:/opt/cra/data/raw/rbi-itgrcap.pdf
+# Optional: copy the PCI DSS PDF to /opt/cra/data/raw/pci-dss-v4.pdf the same way.
 docker compose run --rm app python scripts/ingest.py
 curl -s localhost/healthz
 ```

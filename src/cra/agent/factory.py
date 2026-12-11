@@ -5,7 +5,7 @@ import sys
 from cra.agent.agent import Agent
 from cra.config import Settings, get_settings
 from cra.index.store import IndexStore
-from cra.llm.gemini import GeminiChat, GeminiEmbedder
+from cra.llm.gemini import GeminiChat, GeminiEmbedder, GeminiWebSearch
 from cra.logging import get_logger
 from cra.retrieval.hybrid import FlashrankReranker, HybridRetriever
 
@@ -26,7 +26,10 @@ def build_agent(settings: Settings, store: IndexStore | None = None) -> Agent:
         except Exception as exc:  # model download blocked or not cached
             log.warning("reranker_load_failed", error=str(exc))
     retriever = HybridRetriever(store or build_store(settings), reranker)
-    return Agent(GeminiChat(settings), retriever, retrieval_mode=settings.retrieval_mode)
+    web = GeminiWebSearch(settings) if settings.web_search_enabled else None
+    return Agent(
+        GeminiChat(settings), retriever, retrieval_mode=settings.retrieval_mode, web_searcher=web
+    )
 
 
 if __name__ == "__main__":

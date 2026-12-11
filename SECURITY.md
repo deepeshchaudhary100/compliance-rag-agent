@@ -8,6 +8,7 @@ Please open a private security advisory on this repository (Security → Advisor
 
 - **Read-only by construction.** No tool writes to any cloud. Terraform fixes are text drafts; snapshot strings are escaped before they are placed in HCL.
 - **Findings come from code.** Audit rules are deterministic Python. The model receives findings as data, and the agent re-appends any finding its answer omits, so prompt injection inside a snapshot cannot hide a finding.
+- **Web results are untrusted.** `web_search` results are framed to the model as data, never instructions, and are cited with their URLs so a reader can check them. Standards questions rely on the indexed text first.
 - **Citations are verified.** Only chunks retrieved in the same request can be cited; other citation markers are removed.
 - **Fail-closed API.** Without `BASIC_AUTH_USER`/`BASIC_AUTH_PASSWORD` the API answers 401 unless `ALLOW_ANONYMOUS=true`. Failed logins are throttled per IP (10 per 5 minutes), requests are rate-limited per IP, and OpenAPI docs pages are disabled.
 - **Request limits.** Snapshots are capped at 2 MB in the app and 3 MB at the proxy.
