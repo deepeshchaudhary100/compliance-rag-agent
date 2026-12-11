@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     rerank_model: str = "ms-marco-MiniLM-L-12-v2"
     # Lets the agent search the web (Gemini grounding with Google Search) for current facts.
     web_search_enabled: bool = True
+    # "open" answers any question and labels answers not backed by the sources;
+    # "grounded" refuses anything the indexed sources do not support.
+    answer_mode: Literal["grounded", "open"] = "open"
 
     @property
     def index_dir(self) -> Path:

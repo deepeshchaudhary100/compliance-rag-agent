@@ -29,7 +29,11 @@ def build_agent(settings: Settings, store: IndexStore | None = None) -> Agent:
     retriever = HybridRetriever(store or build_store(settings), reranker)
     web = GeminiWebSearch(settings) if settings.web_search_enabled else None
     return Agent(
-        build_chat(settings), retriever, retrieval_mode=settings.retrieval_mode, web_searcher=web
+        build_chat(settings),
+        retriever,
+        retrieval_mode=settings.retrieval_mode,
+        web_searcher=web,
+        mode=settings.answer_mode,
     )
 
 

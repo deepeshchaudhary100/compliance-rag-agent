@@ -76,36 +76,18 @@ The live demo should be open to anyone for a first look, while the parts that sp
 ### Index progress
 Ingest writes `data/index/progress.json` (`embedded`, `total`, `updated_at`) after each batch; `/healthz` reports it, and the UI shows "Index building: 1,973 / 2,621".
 
-### Plans and manual UPI payment
-The service is a **personal test project and research tool**. Paid plans buy a bigger question quota. They are offered as-is, with best-effort availability (like a free tier), no SLA and no refunds.
-
-- Plans live in config (`PLANS` in `.env`, JSON), not in code, so the owner can change prices without a deploy. Defaults:
-  - `trial`: ₹0, 10 questions/day for 7 days.
-  - `basic`: ₹99, 300 questions/month.
-  - `pro`: ₹249, 1000 questions/month.
-- Quota is checked against the plan: a daily counter for `trial`, a counter per 30-day period for paid plans. After `expires_at` the user drops back to "no access" and can buy again.
-- The request form adds a plan picker. For a paid plan, the next page shows:
-  - the amount;
-  - a UPI QR code (generated server-side with `segno` from `upi://pay?pa=<UPI_ID>&pn=<UPI_PAYEE_NAME>&am=<amount>&cu=INR&tn=CRA-<request id>`);
-  - the UPI ID;
-  - a field for the 12-digit UTR.
-- The app never handles money or bank details. It stores only plan, amount and UTR. UTR is unique across all payments, so one payment cannot be claimed twice.
-- The owner email adds plan, amount and UTR. The owner checks his UPI app, then clicks Approve (grants the plan from now, `expires_at` = now + plan period) or Reject (the email to the applicant says the payment could not be matched and to reply from their email).
-- `UPI_ID` and `UPI_PAYEE_NAME` are only in `.env` on the VM, never in the repo. If `UPI_ID` is unset, paid plans are hidden and only the trial is offered.
-- New table: `payments(id, user_id, request_id, plan, amount_inr, utr UNIQUE, status[pending|approved|rejected], created_at, decided_at)`. `users` gains `plan`, `quota`, `period`, `expires_at`.
-
 ### Legal pages and disclaimer
-Static pages `/terms`, `/privacy` and `/refund`, linked in the footer and from the form. The form has a required checkbox: "I have read the Terms and Refund Policy". The pages say, in plain English:
+Static pages `/terms` and `/privacy`, linked in the footer and from the form. The form has a required checkbox: "I have read the Terms and Privacy Policy". The pages say, in plain English:
 - This is a personal test project and research tool built by one person. It is not a company product and not a business service.
 - Answers are AI-generated research aids, not legal, compliance or audit advice. Verify with the official standard text and a qualified professional.
 - Service is provided as-is, with best-effort availability like a free tier: it may be slow, change or stop at any time, with no SLA.
-- Payments are voluntary contributions for a larger quota. **No refunds**, except where the law requires one.
-- Privacy: what is stored (name, email, provider ID, company, role, purpose, usage counts, UTR); questions and uploaded snapshots go to the AI provider (Gemini or Groq) to produce answers; nothing is sold; email the contact address to have your data deleted.
+- The service is free. No payments are taken, so there is nothing to refund.
+- Privacy: what is stored (name, email, provider ID, company, role, purpose, usage counts); questions and uploaded snapshots go to the AI provider (Gemini or Groq) to produce answers; nothing is sold; email the contact address to have your data deleted.
 - Contact: `support@vexibit.com`.
-- Also in the Terms: no warranty of any kind; liability capped at the amount the user paid in the last 30 days; the user indemnifies the owner for misuse; acceptable use (no confidential, client or personal data in questions or uploads; no illegal use; no scraping or reselling); 18+ only; the owner may suspend any account; terms may change, with the version and date shown; Indian law, courts at Ghaziabad (U.P.); a grievance contact that replies within 30 days.
+- Also in the Terms: no warranty of any kind; no liability for any loss from using the service, to the extent the law allows; the user indemnifies the owner for misuse; acceptable use (no confidential, client or personal data in questions or uploads; no illegal use; no scraping or reselling); 18+ only; the owner may suspend any account; terms may change, with the version and date shown; Indian law, courts at Ghaziabad (U.P.); a grievance contact that replies within 30 days.
 
 ### Consent on the sign-in page (clickwrap)
-- The sign-in page shows a short summary (personal research tool, not advice, as-is, no refunds) and an unticked checkbox "I am 18+ and agree to the Terms, Privacy Policy and Refund Policy". The Google and GitHub buttons stay disabled until it is ticked.
+- The sign-in page shows a short summary (personal research tool, not advice, as-is, free) and an unticked checkbox "I am 18+ and agree to the Terms and Privacy Policy". The Google and GitHub buttons stay disabled until it is ticked.
 - Each acceptance is stored in `consents(user_id, terms_version, accepted_at, ip, user_agent)`. When `TERMS_VERSION` changes, users must accept again on their next sign-in.
 - The pages are versioned files in the repo, so every past version can be shown later.
 
@@ -117,5 +99,7 @@ Static pages `/terms`, `/privacy` and `/refund`, linked in the footer and from t
 ## Setup the owner does once
 - Google OAuth client (new project `compliance-rag-agent`, redirect `https://rag.vexibit.com/auth/google/callback`) and GitHub OAuth app (callback `https://rag.vexibit.com/auth/github/callback`); secrets into `.env`.
 - Resend API key into `.env` as `SMTP_PASSWORD`; DNS records for `notify.vexibit.com` in BigRock.
-- `UPI_ID`, `UPI_PAYEE_NAME` and optionally `PLANS` into `.env` (leave `UPI_ID` empty to run trial-only).
 - `OWNER_EMAIL`, `SESSION_SECRET` (`openssl rand -hex 32`), `PUBLIC_URL=https://rag.vexibit.com`.
+
+## Out of scope (decided 2026-12-11)
+Paid plans and UPI payments were considered and dropped. The service stays free with a per-user daily limit.
