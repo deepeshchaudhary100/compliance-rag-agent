@@ -41,6 +41,32 @@ class Settings(BaseSettings):
     rerank_model: str = "ms-marco-MiniLM-L-12-v2"
     # Lets the agent search the web (Gemini grounding with Google Search) for current facts.
     web_search_enabled: bool = True
+    # "open" answers any question and labels answers not backed by the sources;
+    # "grounded" refuses anything the indexed sources do not support.
+    answer_mode: Literal["grounded", "open"] = "open"
+    # --- access control (see docs/adr/0007-access-control.md) ---
+    # Public base URL, used in email links and to check the Origin of browser POSTs.
+    public_url: str | None = None
+    # Signs session cookies and email decision links. Unset: a random one per process.
+    session_secret: str | None = None
+    # Owner: gets access-request emails and is auto-approved with no daily limit.
+    owner_email: str | None = None
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
+    smtp_host: str = "smtp.resend.com"
+    smtp_port: int = 465
+    smtp_user: str = "resend"
+    smtp_password: str | None = None
+    mail_from: str = "Compliance RAG Agent <noreply@notify.vexibit.com>"
+    default_daily_limit: int = 10
+    # Bump when the Terms or Privacy Policy change: users accept again at next sign-in.
+    terms_version: str = "2026-12-11"
+
+    @property
+    def app_db(self) -> Path:
+        return self.data_dir / "app.db"
 
     @property
     def index_dir(self) -> Path:

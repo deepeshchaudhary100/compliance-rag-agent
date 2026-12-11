@@ -114,7 +114,7 @@ def test_upload_too_large_413():
 def test_auth_required_when_configured():
     c = _client(basic_auth_user="deepesh", basic_auth_password="s3cret")
     assert c.post("/api/chat", json={"question": "x"}).status_code == 401
-    assert c.get("/").status_code == 401
+    assert c.get("/").status_code == 200  # the page is public; the API is not
     ok = c.post("/api/chat", json={"question": "x"}, headers=_auth("deepesh", "s3cret"))
     assert ok.status_code == 200
     bad = c.post("/api/chat", json={"question": "x"}, headers=_auth("deepesh", "nope"))

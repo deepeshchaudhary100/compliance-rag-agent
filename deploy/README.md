@@ -48,6 +48,13 @@ grep -q '^OPENAI_COMPAT_API_KEY=.' /opt/cra/.env && echo set
 ```
 - `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD`: protect the demo so the free key is not drained. Without them the API answers 401 (keep `ALLOW_ANONYMOUS=false` on the server).
 - `DOMAIN`: a domain name pointing at the VM for automatic HTTPS; leave empty for plain HTTP on the IP.
+- Access control (sign-in, requests, approvals; see ADR 0007):
+  - `PUBLIC_URL=https://rag.vexibit.com`, `OWNER_EMAIL=<your email>`.
+  - `SESSION_SECRET`: `openssl rand -hex 32`. Without it, sessions and email links reset on every restart.
+  - `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`: a "Web application" OAuth client with redirect URI `https://rag.vexibit.com/auth/google/callback`.
+  - `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`: an OAuth App with callback `https://rag.vexibit.com/auth/github/callback`.
+  - `SMTP_PASSWORD`: a Resend API key (sending access, domain `notify.vexibit.com`). Without it emails are only logged; requests still show on `/admin`.
+  - Sign-in buttons appear only for providers whose ID and secret are both set. Basic auth still guards `/admin`.
 
 ## 5. Start, fetch, index
 
@@ -60,6 +67,7 @@ docker compose run --rm app python scripts/fetch_corpus.py
 #   scp -i <key> rbi.pdf opc@<ip>:/opt/cra/data/raw/rbi-itgrcap.pdf
 # Optional: copy the PCI DSS PDF to /opt/cra/data/raw/pci-dss-v4.pdf the same way.
 docker compose run --rm app python scripts/ingest.py
+docker compose run --rm app python scripts/build_examples.py   # public example answers
 curl -s localhost/healthz
 ```
 

@@ -4,27 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compliance RAG Agent</title>
+  <meta name="description" content="A personal research project: cited answers from public security standards, a GCP configuration audit and draft Terraform fixes.">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <header class="top">
     <div>
       <h1>Compliance RAG Agent</h1>
-      <p class="sub">Cited answers from NIST SP 800-53, PCI DSS, RBI IT Master Direction and Google Cloud docs. GCP config audit with draft Terraform fixes.</p>
+      <p class="sub">Cited answers from NIST SP 800-53, PCI DSS and Google Cloud security docs, plus a GCP configuration audit with draft Terraform fixes. A personal research project.</p>
     </div>
-    <div class="snapshot-controls">
-      <span id="snapshot-label" class="pill muted">No snapshot</span>
-      <button id="demo-btn" type="button">Use demo snapshot</button>
-      <label class="button secondary" for="file-input">Upload snapshot JSON</label>
-      <input id="file-input" type="file" accept="application/json,.json" hidden>
-    </div>
+    <div id="account" class="account"></div>
   </header>
+
+  <div id="banners"></div>
+  <section id="access" class="access" hidden aria-live="polite"></section>
 
   <main class="grid">
     <section class="panel chat" aria-label="Chat">
-      <h2>Ask</h2>
+      <div class="snapshot-controls">
+        <h2>Ask</h2>
+        <span id="quota" class="pill muted quota" hidden></span>
+      </div>
       <div id="messages" class="messages" aria-live="polite">
-        <p class="empty">Ask a compliance question, or load a snapshot and ask for an audit.</p>
+        <div id="examples" class="example-list">
+          <p class="empty">Loading examples…</p>
+        </div>
       </div>
       <div class="examples">
         <button class="chip" type="button">What does least privilege require?</button>
@@ -32,14 +36,20 @@
         <button class="chip" type="button">Audit this project against PCI DSS</button>
       </div>
       <form id="chat-form" class="composer">
-        <textarea id="question" rows="2" maxlength="2000" placeholder="e.g. What does RBI say about access controls?" required></textarea>
+        <textarea id="question" rows="2" maxlength="2000" placeholder="Ask anything: compliance questions get cited answers" required></textarea>
         <button id="ask-btn" type="submit">Ask</button>
       </form>
     </section>
 
     <section class="panel findings" aria-label="Findings">
-      <h2>Findings <span id="findings-count" class="count"></span></h2>
-      <p id="findings-empty" class="empty">Load a snapshot to see misconfigurations, mapped controls and draft fixes.</p>
+      <div class="snapshot-controls">
+        <h2>Findings <span id="findings-count" class="count"></span></h2>
+        <span id="snapshot-label" class="pill muted">No snapshot</span>
+        <button id="demo-btn" type="button">Run demo audit</button>
+        <label id="upload-btn" class="button secondary" for="file-input">Upload snapshot JSON</label>
+        <input id="file-input" type="file" accept="application/json,.json" hidden>
+      </div>
+      <p id="findings-empty" class="empty">Run the demo audit to see misconfigurations, mapped controls and draft fixes. Anyone can run it.</p>
       <table id="findings-table" hidden>
         <thead><tr><th>Severity</th><th>Rule</th><th>Resource</th><th>Controls</th></tr></thead>
         <tbody></tbody>
@@ -47,7 +57,11 @@
     </section>
   </main>
 
-  <footer class="foot">Read-only: fixes are drafts for review, nothing is applied. <a href="https://github.com/deepeshchaudhary100/compliance-rag-agent">Source on GitHub</a></footer>
+  <footer class="foot">
+    A personal research tool, not legal, audit or compliance advice. Read-only: fixes are drafts, nothing is applied.
+    <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> ·
+    <a href="https://github.com/deepeshchaudhary100/compliance-rag-agent">Source on GitHub</a>
+  </footer>
   <script src="/static/app.js"></script>
 </body>
 </html>

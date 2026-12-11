@@ -1,7 +1,9 @@
 // All model and snapshot text is rendered with textContent, never innerHTML,
 // because it can contain attacker-controlled strings from a snapshot.
 const $ = (sel) => document.querySelector(sel);
-const state = { snapshotMode: null, snapshot: null };
+const state = { snapshotMode: null, snapshot: null, canChat: false, me: null };
+const GENERAL_LABEL = "General answer, not from the indexed standards. Verify before relying on it.";
+const PROVIDER_NAMES = { google: "Sign in with Google", github: "Sign in with GitHub" };
 const MARKER = /\[([a-z0-9][a-z0-9-]*:[^\[\]\s]+:\d+)\]/g;
 
 function el(tag, attrs = {}, text) {
@@ -12,25 +14,31 @@ function el(tag, attrs = {}, text) {
 }
 
 function addMessage(kind, text) {
-  const empty = $("#messages .empty");
-  if (empty) empty.remove();
+  const examples = $("#examples");
+  if (examples) examples.remove();
   const node = el("div", { class: `msg ${kind}` }, text);
   $("#messages").append(node);
   node.scrollIntoView({ behavior: "smooth", block: "end" });
   return node;
 }
 
-function renderAnswer(data) {
+function answerNode(data) {
   const node = el("div", { class: "msg bot" });
+  let text = data.text;
+  if (text.startsWith(GENERAL_LABEL)) {
+    node.append(el("div", { class: "badge-general" }, GENERAL_LABEL));
+    node.append(el("br"));
+    text = text.slice(GENERAL_LABEL.length).trim();
+  }
   const order = data.citations.map((c) => c.chunk_id);
   let last = 0;
-  for (const m of data.text.matchAll(MARKER)) {
-    node.append(document.createTextNode(data.text.slice(last, m.index)));
+  for (const m of text.matchAll(MARKER)) {
+    node.append(document.createTextNode(text.slice(last, m.index)));
     const n = order.indexOf(m[1]) + 1;
     node.append(el("span", { class: "ref", title: m[1] }, n > 0 ? `[${n}]` : ""));
     last = m.index + m[0].length;
   }
-  node.append(document.createTextNode(data.text.slice(last)));
+  node.append(document.createTextNode(text.slice(last)));
 
   if (data.citations.length) {
     const list = el("div", { class: "cites" });
@@ -45,9 +53,14 @@ function renderAnswer(data) {
     });
     node.append(list);
   }
+  return node;
+}
+
+function renderAnswer(data) {
+  const node = answerNode(data);
   node.append(el("div", { class: "meta" }, `request ${data.request_id}`));
-  const empty = $("#messages .empty");
-  if (empty) empty.remove();
+  const examples = $("#examples");
+  if (examples) examples.remove();
   $("#messages").append(node);
   node.scrollIntoView({ behavior: "smooth", block: "end" });
 }
@@ -124,6 +137,13 @@ $("#demo-btn").addEventListener("click", async () => {
   }
 });
 
+$("#upload-btn").addEventListener("click", (event) => {
+  if (!state.canChat) {
+    event.preventDefault();
+    addMessage("error", "Sign in and get approved to audit your own snapshot. The demo audit is open to everyone.");
+  }
+});
+
 $("#file-input").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -159,6 +179,10 @@ $("#chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = $("#question").value.trim();
   if (!question) return;
+  if (!state.canChat) {
+    addMessage("error", "Sign in and get approved to ask the live agent. The examples above are free to read.");
+    return;
+  }
   const body = { question };
   if (state.snapshotMode === "demo") body.use_demo_snapshot = true;
   if (state.snapshotMode === "upload") body.snapshot = state.snapshot;
@@ -177,6 +201,7 @@ $("#chat-form").addEventListener("submit", async (event) => {
     if (!resp.ok) throw new Error(await errorText(resp));
     const data = await resp.json();
     renderAnswer(data);
+    if (data.remaining !== null && data.remaining !== undefined) setQuota(data.remaining);
     if (data.findings.length) renderFindings({ ...data, project_id: "" });
   } catch (e) {
     addMessage("error", e.message);
@@ -185,3 +210,184 @@ $("#chat-form").addEventListener("submit", async (event) => {
     button.textContent = "Ask";
   }
 });
+
+// --- sign-in, access request and status ---------------------------------------
+
+function banner(kind, text) {
+  const node = el("div", { class: `banner ${kind}` }, text);
+  $("#banners").append(node);
+  return node;
+}
+
+function setQuota(remaining) {
+  const pill = $("#quota");
+  const limit = state.me?.user?.daily_limit;
+  pill.hidden = remaining === null || remaining === undefined;
+  pill.textContent = `${remaining} of ${limit} questions left today`;
+}
+
+function renderAccount(me) {
+  const box = $("#account");
+  box.replaceChildren();
+  if (!me.user) return;
+  if (me.user.avatar_url) box.append(el("img", { src: me.user.avatar_url, alt: "" }));
+  box.append(el("span", {}, me.user.name));
+  const out = el("button", { class: "secondary", type: "button" }, "Sign out");
+  out.addEventListener("click", async () => {
+    await fetch("/auth/logout", { method: "POST" });
+    location.reload();
+  });
+  box.append(out);
+}
+
+function signInPanel(me) {
+  const panel = $("#access");
+  panel.append(el("h2", {}, "Use the live agent"));
+  panel.append(
+    el(
+      "p",
+      { class: "summary" },
+      "This is a free, personal research project by one person, not a company service. " +
+        "Answers are AI-generated research aids, not legal, audit or compliance advice. " +
+        "It is provided as-is, may be slow or unavailable, and can change or stop at any time. " +
+        "Sign in, tell us briefly why you want access, and the owner approves requests by hand.",
+    ),
+  );
+  const label = el("label", { class: "consent" });
+  const box = el("input", { type: "checkbox", id: "consent" });
+  label.append(box);
+  const text = el("span");
+  text.append(document.createTextNode("I am 18 or older and agree to the "));
+  text.append(el("a", { href: "/terms", target: "_blank" }, "Terms"));
+  text.append(document.createTextNode(" and "));
+  text.append(el("a", { href: "/privacy", target: "_blank" }, "Privacy Policy"));
+  text.append(document.createTextNode("."));
+  label.append(text);
+  panel.append(label);
+  const providers = el("div", { class: "providers" });
+  const links = me.providers.map((p) => {
+    const a = el(
+      "a",
+      { class: "button", href: `/auth/${p}/login?accept=${encodeURIComponent(me.terms_version)}`, "aria-disabled": "true" },
+      PROVIDER_NAMES[p] || `Sign in with ${p}`,
+    );
+    providers.append(a);
+    return a;
+  });
+  box.addEventListener("change", () =>
+    links.forEach((a) => a.setAttribute("aria-disabled", box.checked ? "false" : "true")),
+  );
+  panel.append(providers);
+}
+
+function requestPanel(me) {
+  const panel = $("#access");
+  panel.append(el("h2", {}, "Request access"));
+  panel.append(el("p", {}, `Signed in as ${me.user.email}. Tell the owner a little about you; you will get an email when it is decided.`));
+  const form = el("form", { class: "request-form" });
+  const field = (name, label, tag = "input", attrs = {}) => {
+    form.append(el("label", { for: name }, label));
+    const input = el(tag, { id: name, name, required: "", ...attrs });
+    form.append(input);
+  };
+  field("company", "Company or college", "input", { maxlength: "100" });
+  field("role", "Role", "input", { maxlength: "100" });
+  field("purpose", "Why do you want access? (20 to 500 characters)", "textarea", {
+    minlength: "20", maxlength: "500", rows: "3",
+  });
+  const submit = el("button", { type: "submit" }, "Send request");
+  form.append(submit);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    const body = Object.fromEntries(new FormData(form).entries());
+    const resp = await fetch("/api/access-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (resp.ok) return load();
+    submit.disabled = false;
+    form.append(el("p", { class: "msg error" }, await errorText(resp)));
+  });
+  panel.append(form);
+}
+
+function renderAccess(me) {
+  const panel = $("#access");
+  panel.replaceChildren();
+  panel.hidden = false;
+  const status = me.user?.status;
+  if (!me.user) {
+    if (!me.providers.length) {
+      panel.hidden = true; // local mode: basic auth or ALLOW_ANONYMOUS
+      return;
+    }
+    signInPanel(me);
+  } else if (me.user.needs_consent) {
+    panel.append(el("p", {}, "The Terms changed. Sign out and sign in again to accept them."));
+  } else if (status === "new") {
+    requestPanel(me);
+  } else if (status === "pending") {
+    panel.append(el("p", {}, "Your request is waiting for approval. You will get an email when it is decided."));
+  } else if (status === "rejected") {
+    panel.append(el("p", {}, "Your access request was not approved. You can still read the examples and run the demo audit."));
+  } else if (status === "revoked") {
+    panel.append(el("p", {}, "Your access has been revoked."));
+  } else {
+    panel.hidden = true;
+  }
+}
+
+async function renderExamples() {
+  const box = $("#examples");
+  if (!box) return;
+  let items = [];
+  try {
+    items = await (await fetch("/api/examples")).json();
+  } catch {}
+  box.replaceChildren();
+  if (!items.length) {
+    box.append(el("p", { class: "empty" }, "Ask a question, or run the demo audit on the right."));
+    return;
+  }
+  box.append(el("p", { class: "empty" }, "Example answers, generated once by the live agent:"));
+  for (const item of items) {
+    const wrap = el("div");
+    wrap.append(el("h3", {}, item.question));
+    wrap.append(answerNode(item));
+    if (item.generated_at) {
+      wrap.append(el("div", { class: "meta" }, `pre-generated ${item.generated_at.slice(0, 10)}${item.model ? " · " + item.model : ""}`));
+    }
+    box.append(wrap);
+  }
+}
+
+async function renderHealth() {
+  try {
+    const h = await (await fetch("/healthz")).json();
+    if (!h.index_ready) {
+      const p = h.progress;
+      const detail = p ? ` (${p.embedded.toLocaleString()} of ${p.total.toLocaleString()} passages embedded)` : "";
+      banner("warn", `The search index is still being built${detail}. Live answers start when it is done.`);
+    }
+  } catch {}
+}
+
+async function load() {
+  $("#banners").replaceChildren();
+  const err = new URLSearchParams(location.search).get("error");
+  if (err) banner("error", err);
+  const me = await (await fetch("/api/me")).json();
+  state.me = me;
+  const approved = me.user?.status === "approved" && !me.user.needs_consent;
+  state.canChat = approved || (!me.user && !me.providers.length);
+  $("#chat-form").classList.toggle("locked", !state.canChat);
+  renderAccount(me);
+  renderAccess(me);
+  if (approved) setQuota(me.user.remaining);
+  renderHealth();
+}
+
+load();
+renderExamples();

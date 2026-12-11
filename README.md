@@ -4,12 +4,13 @@
 
 An agent that answers compliance questions with citations from public standards (NIST SP 800-53 Rev. 5, PCI DSS v4, the RBI IT Master Direction 2023 and Google Cloud security docs), audits a GCP configuration snapshot against those controls, and drafts Terraform fixes for what it finds. It is read-only: fixes are text for a human to review.
 
-Live demo: on request (behind basic auth so the free-tier model key is not drained).
+Live demo: [rag.vexibit.com](https://rag.vexibit.com). The examples and the demo audit are open; to ask the live agent, sign in with Google or GitHub and request access (approved by hand, 10 questions a day).
 
 ![Demo: audit findings with draft Terraform fixes](docs/ui.png)
 
 ## What it does
 
+- **Any question, honest labels.** Compliance questions get cited answers from the standards. Anything else is answered from general knowledge (or web search) and labelled "General answer, not from the indexed standards", so a reader always knows which answers are grounded. `ANSWER_MODE=grounded` restores strict refusal, which the eval uses.
 - **Cited answers.** Hybrid retrieval (BM25 + dense embeddings, fused with reciprocal rank fusion, then an ONNX reranker) over chunks that keep their control IDs, such as `AC-6` or `PCI 8.3.6`. The agent may only cite chunks it retrieved in the same request; anything else is stripped, and with no valid citation it answers "I don't know based on the indexed sources."
 - **Live web search.** For what the indexed standards cannot know (a new RBI circular, the latest PCI DSS version, a recent advisory), the agent can call `web_search`, a separate Gemini call grounded with Google Search. Gemini does not allow search grounding and function calling in one request. Web results come back with their URLs, are cited like any other chunk, and are treated as untrusted data. Turn it off with `WEB_SEARCH_ENABLED=false`.
 - **Multi-provider chat with failover.** Chat runs on Gemini or any OpenAI-compatible API (Groq by default, also OpenRouter, Cerebras or OpenAI) through one small adapter. When the primary is rate-limited or down, requests move to the fallback and the primary is skipped for a cooldown, so a used-up daily quota does not slow every request. Each trace records which model answered. Embeddings and web search stay on Gemini; if web search is unavailable the agent answers from the indexed sources.
@@ -34,6 +35,10 @@ Results with the real model and index will be published in `eval/results.md` aft
 See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, no standard text in the repo, pull-based deployment, and multi-provider chat with failover.
 
 Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), OpenAI-compatible APIs over `httpx` (Groq), ChromaDB, rank-bm25, flashrank, structlog, Docker Compose, Caddy, GitHub Actions (tests, pip-audit, Trivy, multi-arch image to GHCR), systemd pull-based deploys on an Oracle Cloud VM.
+
+## Access control
+
+Sign-in with Google or GitHub (verified emails only) after ticking the Terms and Privacy checkbox; each acceptance is stored with its version, time and IP. New users send a short request; the owner gets an email with signed Approve/Reject links (confirm page, 48 h, single use) and also has an `/admin` page. Approved users get a daily question limit; revoking takes effect on the next request. See [ADR 0007](docs/adr/0007-access-control.md).
 
 ## Security and operations
 
@@ -67,11 +72,14 @@ With Docker: `mkdir -p data && sudo chown 10001:10001 data` (the container runs 
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/healthz` | | `{"status": "ok", "index_ready": bool}` |
-| POST | `/api/chat` | `{"question": str, "use_demo_snapshot": bool, "snapshot": object}` | answer, citations, findings, fixes, trace, `request_id` |
-| POST | `/api/audit` | multipart `file` or form `use_demo_snapshot=true` | findings and fixes |
+| GET | `/healthz` | | `{"status": "ok", "index_ready": bool, "progress": {"embedded", "total"}}` |
+| GET | `/api/examples` | | pre-generated example answers (`scripts/build_examples.py`) |
+| GET | `/api/me` | | signed-in user, status, quota left, sign-in providers |
+| POST | `/api/access-request` | `{"company", "role", "purpose"}` | `{"status": "pending"}` |
+| POST | `/api/chat` | `{"question": str, "use_demo_snapshot": bool, "snapshot": object}` | answer, citations, `grounded`, findings, fixes, trace, `request_id`, `remaining` |
+| POST | `/api/audit` | multipart `file` (needs access) or form `use_demo_snapshot=true` (public) | findings and fixes |
 
-Every response has an `X-Request-ID` header that matches the JSON log lines (the access log and the agent's per-step trace of tool calls, model calls, latency and token counts). Without `BASIC_AUTH_USER`/`BASIC_AUTH_PASSWORD` the API answers 401 unless `ALLOW_ANONYMOUS=true`; `/healthz` is always open. The OpenAPI docs pages are disabled on the public server.
+Every response has an `X-Request-ID` header that matches the JSON log lines (the access log and the agent's per-step trace of tool calls, model calls, latency and token counts). `/api/chat` accepts an approved signed-in user (within the daily limit) or the owner's basic-auth credentials; with neither configured it answers 401 unless `ALLOW_ANONYMOUS=true`. `/healthz`, `/api/examples`, `/api/me` and the demo audit are open. The OpenAPI docs pages are disabled on the public server.
 
 ## What broke and what I changed
 

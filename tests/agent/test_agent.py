@@ -115,3 +115,48 @@ def test_trace_records_tools(store):
     assert tools[0]["name"] == "search_controls"
     assert tools[0]["duration_ms"] >= 0 and tools[0]["result_chars"] > 0
     assert [e for e in trace if e["type"] == "llm"][-1]["usage"] == {"input": 10}
+
+
+# --- open mode: any question gets an answer, clearly labelled when not from the sources ---
+
+from cra.agent.agent import GENERAL_LABEL  # noqa: E402
+
+
+def test_open_mode_keeps_uncited_answer_with_label(store):
+    agent, _ = _agent(store, [LLMResponse("Python is a programming language.")], mode="open")
+    answer = agent.run("What is Python?")
+    assert answer.text.startswith(GENERAL_LABEL)
+    assert "Python is a programming language." in answer.text
+    assert answer.grounded is False
+    assert answer.citations == []
+
+
+def test_open_mode_label_not_doubled(store):
+    agent, _ = _agent(store, [LLMResponse(f"{GENERAL_LABEL}\n\nIt is 42.")], mode="open")
+    answer = agent.run("Meaning of life?")
+    assert answer.text.count(GENERAL_LABEL) == 1
+
+
+def test_open_mode_cited_answer_is_grounded(store):
+    agent, _ = _agent(store, [_search("SC-7"), LLMResponse(f"Restrict SSH [{SC7}].")], mode="open")
+    answer = agent.run("SSH?")
+    assert answer.grounded is True
+    assert not answer.text.startswith(GENERAL_LABEL)
+
+
+def test_open_mode_fabricated_citation_still_removed(store):
+    agent, _ = _agent(store, [_search("SC-7"), LLMResponse("Do X [fake-src:XX-1:0].")], mode="open")
+    answer = agent.run("q")
+    assert "fake-src" not in answer.text
+    assert answer.text.startswith(GENERAL_LABEL)
+
+
+def test_open_mode_prompt_allows_general_answers(store):
+    agent, llm = _agent(store, [LLMResponse("Hi.")], mode="open")
+    agent.run("hello")
+    assert "general knowledge" in llm.calls[0][0].content
+
+
+def test_grounded_mode_is_default(store):
+    agent, _ = _agent(store, [LLMResponse("Python is a programming language.")])
+    assert agent.run("What is Python?").text == DONT_KNOW

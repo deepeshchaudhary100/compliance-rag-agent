@@ -11,6 +11,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import chromadb
@@ -146,6 +147,8 @@ class IndexStore:
                     row = json.loads(line)
                     cache[row["k"]] = row["v"]
         todo = [i for i, k in enumerate(keys) if k not in cache]
+        done = len(keys) - len(todo)
+        self._write_progress(done, len(keys))
         for batch in token_batches(texts, todo, self._batch_tokens, _EMBED_BATCH):
             self._pacer.acquire(sum(estimate_tokens(texts[i]) for i in batch))
             vectors = self.embedder.embed([texts[i] for i in batch], task="document")
@@ -153,7 +156,23 @@ class IndexStore:
                 for i, vec in zip(batch, vectors, strict=True):
                     cache[keys[i]] = vec
                     f.write(json.dumps({"k": keys[i], "v": vec}) + "\n")
+            done += len(batch)
+            self._write_progress(done, len(keys))
         return [cache[k] for k in keys]
+
+    def _write_progress(self, embedded: int, total: int) -> None:
+        """Ingest progress for /healthz, written atomically after every batch."""
+        tmp = self.path / "progress.tmp"
+        tmp.write_text(
+            json.dumps(
+                {
+                    "embedded": embedded,
+                    "total": total,
+                    "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                }
+            )
+        )
+        tmp.replace(self.path / "progress.json")
 
     def build(self, chunks: list[Chunk]) -> None:
         self.path.mkdir(parents=True, exist_ok=True)
