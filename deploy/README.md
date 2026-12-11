@@ -116,3 +116,34 @@ Free-tier A1 capacity is often "Out of host capacity". The small VM can retry th
 4. Run `oci-setup.sh` on the new VM, copy `/opt/cra/.env` and `/opt/cra/data`, point the DNS record at the new IP, then terminate the small VM and delete the policy and dynamic group.
 
 The script launches at most one A1 instance (4 OCPU / 24 GB, falling back to 2 / 12) with a 50 GB boot volume, which stays inside the Always Free limits.
+
+## Secrets in OCI Vault (recommended)
+
+Moves the secrets out of `/opt/cra/.env` into OCI Vault (Always Free); see [ADR 0008](../docs/adr/0008-oci-vault-secrets.md).
+
+1. In Cloud Shell, create the vault and key (once):
+   ```bash
+   T=$OCI_TENANCY
+   V=$(oci kms management vault create -c $T --display-name cra-vault --vault-type DEFAULT --wait-for-state ACTIVE --query data.id --raw-output)
+   ME=$(oci kms management vault get --vault-id $V --query 'data."management-endpoint"' --raw-output)
+   K=$(oci kms management key create -c $T --display-name cra-secrets-key --key-shape '{"algorithm":"AES","length":32}' --protection-mode SOFTWARE --endpoint $ME --wait-for-state ENABLED --query data.id --raw-output)
+   echo "VAULT_ID=$V KEY_ID=$K COMPARTMENT_ID=$T"
+   ```
+2. Policies for the VM's dynamic group (`cra-a1-launcher` here). Permanent, read-only:
+   `Allow dynamic-group cra-a1-launcher to read secret-bundles in tenancy where target.vault.id = '<VAULT_ID>'`
+   Temporary, only for the migration (delete it afterwards):
+   `Allow dynamic-group cra-a1-launcher to manage secret-family in tenancy where target.vault.id = '<VAULT_ID>'`,
+   `Allow dynamic-group cra-a1-launcher to use vaults in tenancy where target.vault.id = '<VAULT_ID>'`,
+   `Allow dynamic-group cra-a1-launcher to use keys in tenancy where target.key.id = '<KEY_ID>'`
+3. On the VM:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/vault-setup.sh \
+     | sudo VAULT_ID=<VAULT_ID> KEY_ID=<KEY_ID> COMPARTMENT_ID=<COMPARTMENT_ID> bash
+   sudo cra-vault-secrets push          # .env values -> Vault
+   sudo cra-vault-secrets status        # every secret should say "in vault"
+   sudo cra-vault-secrets strip         # fetch from Vault, then remove the secrets from .env
+   cd /opt/cra && docker compose up -d --force-recreate app && curl -s localhost/healthz
+   ```
+4. Delete the temporary policy statements.
+
+Rotate a secret: add a new version in the Console (Identity & Security → Vault → cra-vault → Secrets), then `sudo cra-vault-secrets fetch --force && docker compose up -d`.
