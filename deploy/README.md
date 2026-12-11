@@ -121,7 +121,7 @@ The script launches at most one A1 instance (4 OCPU / 24 GB, falling back to 2 /
 
 Moves the secrets out of `/opt/cra/.env` into OCI Vault (Always Free); see [ADR 0008](../docs/adr/0008-oci-vault-secrets.md).
 
-1. In Cloud Shell, create the vault and key (once):
+1. Create a vault `cra-vault` (Virtual, not Private) and in it a key `cra-secrets-key` (protection mode **Software**, AES 256): in the Console under Identity & Security → Vault, or in Cloud Shell:
    ```bash
    T=$OCI_TENANCY
    V=$(oci kms management vault create -c $T --display-name cra-vault --vault-type DEFAULT --wait-for-state ACTIVE --query data.id --raw-output)
@@ -129,21 +129,20 @@ Moves the secrets out of `/opt/cra/.env` into OCI Vault (Always Free); see [ADR 
    K=$(oci kms management key create -c $T --display-name cra-secrets-key --key-shape '{"algorithm":"AES","length":32}' --protection-mode SOFTWARE --endpoint $ME --wait-for-state ENABLED --query data.id --raw-output)
    echo "VAULT_ID=$V KEY_ID=$K COMPARTMENT_ID=$T"
    ```
-2. Policies for the VM's dynamic group (`cra-a1-launcher` here). Permanent, read-only:
-   `Allow dynamic-group cra-a1-launcher to read secret-bundles in tenancy where target.vault.id = '<VAULT_ID>'`
-   Temporary, only for the migration (delete it afterwards):
-   `Allow dynamic-group cra-a1-launcher to manage secret-family in tenancy where target.vault.id = '<VAULT_ID>'`,
-   `Allow dynamic-group cra-a1-launcher to use vaults in tenancy where target.vault.id = '<VAULT_ID>'`,
-   `Allow dynamic-group cra-a1-launcher to use keys in tenancy where target.key.id = '<KEY_ID>'`
+2. Policies for the VM's dynamic group (`cra-a1-launcher` here). Permanent, read-only (`cra-vault-read`):
+   `Allow dynamic-group cra-a1-launcher to read secret-bundles in tenancy where target.secret.name = /cra-*/`
+   Temporary, only for setup and migration (`cra-vault-bootstrap`, delete it afterwards):
+   `Allow dynamic-group cra-a1-launcher to manage secret-family in tenancy`,
+   `Allow dynamic-group cra-a1-launcher to use vaults in tenancy`,
+   `Allow dynamic-group cra-a1-launcher to use keys in tenancy`
 3. On the VM:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/vault-setup.sh \
-     | sudo VAULT_ID=<VAULT_ID> KEY_ID=<KEY_ID> COMPARTMENT_ID=<COMPARTMENT_ID> bash
+   curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/vault-setup.sh | sudo bash
    sudo cra-vault-secrets push          # .env values -> Vault
    sudo cra-vault-secrets status        # every secret should say "in vault"
    sudo cra-vault-secrets strip         # fetch from Vault, then remove the secrets from .env
    cd /opt/cra && docker compose up -d --force-recreate app && curl -s localhost/healthz
    ```
-4. Delete the temporary policy statements.
+4. Delete the `cra-vault-bootstrap` policy. From then on the VM can only read `cra-*` secrets.
 
 Rotate a secret: add a new version in the Console (Identity & Security → Vault → cra-vault → Secrets), then `sudo cra-vault-secrets fetch --force && docker compose up -d`.
