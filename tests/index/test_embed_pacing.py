@@ -84,3 +84,38 @@ def test_build_sends_token_sized_batches(tmp_path):
     assert store.is_ready()
     assert max(emb.batches) <= 8_000 * 0.8
     assert len(emb.batches) > 1
+
+
+def test_progress_file_tracks_embedding(tmp_path):
+    import json
+
+    class Recorder(FakeEmbedder):
+        def __init__(self, path):
+            super().__init__()
+            self.seen = []
+            self.path = path
+
+        def embed(self, texts, task="document"):
+            p = self.path / "progress.json"
+            if p.exists():
+                self.seen.append(json.loads(p.read_text())["embedded"])
+            return super().embed(texts, task)
+
+    path = tmp_path / "index"
+    emb = Recorder(path)
+    chunks = [
+        Chunk(
+            id=f"s:C-{i}:0",
+            source_id="s",
+            control_id=f"C-{i}",
+            section="x",
+            text="z" * 3000,
+            url="u",
+        )
+        for i in range(6)
+    ]
+    clock = _Clock()
+    IndexStore(path, emb, tokens_per_minute=2000, clock=clock, sleep=clock.sleep).build(chunks)
+    final = json.loads((path / "progress.json").read_text())
+    assert final["embedded"] == final["total"] == 6
+    assert emb.seen and emb.seen == sorted(emb.seen) and emb.seen[-1] < 6
