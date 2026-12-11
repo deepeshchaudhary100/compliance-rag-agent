@@ -1,6 +1,5 @@
 """deploy/vault-secrets.sh against a fake `oci` CLI backed by a directory."""
 
-import base64
 import os
 import subprocess
 from pathlib import Path
