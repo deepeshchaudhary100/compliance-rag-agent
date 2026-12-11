@@ -14,7 +14,8 @@ flowchart LR
     agent -->|propose_fix| tf[Terraform fix templates]
     api -->|/api/audit| rules
   end
-  agent -->|function calling| gemini[Gemini API]
+  agent -->|function calling, primary| gemini[Gemini API]
+  agent -.->|failover| groq[OpenAI-compatible API<br/>Groq by default]
   retr -->|query embeddings| gemini
   ingest[scripts/ingest.py] --> bm25
   ingest --> chroma
@@ -25,7 +26,7 @@ flowchart LR
 
 ## Request flow (chat)
 1. The UI posts a question (and optionally the demo or an uploaded snapshot) to `/api/chat`.
-2. If a snapshot is attached, the audit rules run first and the findings are added to the prompt as data. The agent sends the question to Gemini with the tool schemas; Gemini calls `search_controls`, and `audit_gcp` / `propose_fix` when a snapshot is attached.
+2. If a snapshot is attached, the audit rules run first and the findings are added to the prompt as data. The agent sends the question to the chat model (Gemini by default, failing over to an OpenAI-compatible provider such as Groq) with the tool schemas; the model calls `search_controls`, and `audit_gcp` / `propose_fix` when a snapshot is attached.
 3. Every tool call and model call is timed and recorded in a trace, logged with the request ID.
 4. The answer keeps only citations to chunks retrieved in this request (grouped citations are split and checked one by one). Text with no valid citation that is not about the findings becomes "I don't know based on the indexed sources." Any finding (rule and resource) the model left out is appended.
 

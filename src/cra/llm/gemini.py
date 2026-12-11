@@ -80,7 +80,7 @@ def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content
                 types.Content(role="user", parts=[types.Part.from_text(text=m.content)])
             )
         elif m.role == "assistant":
-            if m.raw is not None:  # keeps thought signatures intact
+            if isinstance(m.raw, types.Content):  # keeps thought signatures intact
                 contents.append(m.raw)
                 continue
             parts = [types.Part.from_text(text=m.content)] if m.content else []
@@ -140,7 +140,11 @@ class GeminiChat(_LazyClient):
             else {}
         )
         return LLMResponse(
-            text=text, tool_calls=calls, usage=usage, raw=candidate.content if candidate else None
+            text=text,
+            tool_calls=calls,
+            usage=usage,
+            model=f"gemini:{self.model}",
+            raw=candidate.content if candidate else None,
         )
 
 

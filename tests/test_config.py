@@ -5,7 +5,7 @@ def test_defaults(monkeypatch):
     for var in ("CHAT_MODEL", "EMBED_MODEL", "RETRIEVAL_MODE"):
         monkeypatch.delenv(var, raising=False)
     settings = Settings(_env_file=None)
-    assert settings.chat_model == "gemini-2.5-flash"
+    assert settings.chat_model == "gemini-3.8-flash"
     assert settings.embed_model == "gemini-embedding-001"
     assert settings.retrieval_mode == "hybrid_rerank"
     assert settings.rate_limit == "20/minute"

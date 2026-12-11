@@ -12,6 +12,7 @@ Live demo: on request (behind basic auth so the free-tier model key is not drain
 
 - **Cited answers.** Hybrid retrieval (BM25 + dense embeddings, fused with reciprocal rank fusion, then an ONNX reranker) over chunks that keep their control IDs, such as `AC-6` or `PCI 8.3.6`. The agent may only cite chunks it retrieved in the same request; anything else is stripped, and with no valid citation it answers "I don't know based on the indexed sources."
 - **Live web search.** For what the indexed standards cannot know (a new RBI circular, the latest PCI DSS version, a recent advisory), the agent can call `web_search`, a separate Gemini call grounded with Google Search. Gemini does not allow search grounding and function calling in one request. Web results come back with their URLs, are cited like any other chunk, and are treated as untrusted data. Turn it off with `WEB_SEARCH_ENABLED=false`.
+- **Multi-provider chat with failover.** Chat runs on Gemini or any OpenAI-compatible API (Groq by default, also OpenRouter, Cerebras or OpenAI) through one small adapter. When the primary is rate-limited or down, requests move to the fallback and the primary is skipped for a cooldown, so a used-up daily quota does not slow every request. Each trace records which model answered. Embeddings and web search stay on Gemini; if web search is unavailable the agent answers from the indexed sources.
 - **GCP audit.** Five deterministic rules (SSH or RDP open to `0.0.0.0/0`, public buckets, basic owner/editor roles, user-managed keys older than 90 days), each mapped to NIST and PCI controls.
 - **Draft fixes.** A Terraform block per finding (for example, an IAP-only firewall rule or `public_access_prevention = "enforced"`), checked with `terraform fmt` in CI.
 - **Prompt-injection resistant audit.** Findings come from code, not the model, and are computed before the model runs. The model gets them as data; if its answer leaves any finding (rule and resource) out, the agent appends it, and uncited text that is not about the findings is replaced with "I don't know". The eval includes injection cases with instructions hidden in a bucket name, an IAM member and the question itself.
@@ -24,13 +25,15 @@ Live demo: on request (behind basic auth so the free-tier model key is not drain
 - Answers: faithfulness (an LLM judge checks each sentence against the cited quotes), citation accuracy, refusal rate on 3 unanswerable questions, latency.
 - Audit: detection precision and recall on the demo snapshot; 4 prompt-injection cases.
 
+To compare chat providers, run the eval once per provider with a fixed judge, so the scores are comparable: `python -m cra.eval.run --chat-provider gemini --out data/eval-gemini.md` and `--chat-provider openai_compat --out data/eval-groq.md` (the judge defaults to Gemini). The primary is chosen from those numbers.
+
 Results with the real model and index will be published in `eval/results.md` after the first ingest on the server. CI runs the same pipeline offline with fakes (`--offline`) to check it end to end; those numbers are not a quality measure.
 
 ## Architecture
 
-See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, no standard text in the repo, and pull-based deployment.
+See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, no standard text in the repo, pull-based deployment, and multi-provider chat with failover.
 
-Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), ChromaDB, rank-bm25, flashrank, structlog, Docker Compose, Caddy, GitHub Actions (tests, pip-audit, Trivy, multi-arch image to GHCR), systemd pull-based deploys on an Oracle Cloud VM.
+Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), OpenAI-compatible APIs over `httpx` (Groq), ChromaDB, rank-bm25, flashrank, structlog, Docker Compose, Caddy, GitHub Actions (tests, pip-audit, Trivy, multi-arch image to GHCR), systemd pull-based deploys on an Oracle Cloud VM.
 
 ## Security and operations
 
@@ -89,7 +92,7 @@ No standard or regulation text is stored in this repository. `sources.yaml` list
 
 - The audit reads a snapshot, not a live GCP project; a live mode would build the same snapshot from Cloud Asset Inventory.
 - Five rules only. Control mappings should be reviewed by an assessor before any real use.
-- Free-tier Gemini rate limits apply per Google Cloud project; the API returns 503 with a clear message (per-minute or daily quota). Ingest caches embeddings, so a run interrupted by the quota resumes where it stopped.
+- Free-tier rate limits apply per Google Cloud project (Gemini) and per account (Groq). With both keys set, chat fails over between them; the API returns 503 only when both are unavailable, or when query embeddings (Gemini only) are. Ingest caches embeddings, so a run interrupted by the quota resumes where it stopped.
 
 ## License
 

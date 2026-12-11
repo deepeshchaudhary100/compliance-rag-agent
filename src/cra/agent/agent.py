@@ -96,13 +96,24 @@ class Agent:
             started = time.perf_counter()
             resp = self.llm.generate(messages, tools)
             state.trace.append(
-                {"type": "llm", "duration_ms": _ms(started), "usage": dict(resp.usage)}
+                {
+                    "type": "llm",
+                    "model": resp.model,
+                    "duration_ms": _ms(started),
+                    "usage": dict(resp.usage),
+                }
             )
             if not resp.tool_calls:
                 final = resp.text or ""
                 break
             messages.append(
-                Message("assistant", resp.text or "", tool_calls=resp.tool_calls, raw=resp.raw)
+                Message(
+                    "assistant",
+                    resp.text or "",
+                    tool_calls=resp.tool_calls,
+                    raw=resp.raw,
+                    model=resp.model,
+                )
             )
             for call in resp.tool_calls:
                 messages.append(Message("tool", self._run_tool(call, state), tool_name=call.name))
@@ -153,7 +164,12 @@ class Agent:
         if call.name == "web_search":
             if self.web_searcher is None:
                 return {"error": "Web search is not enabled."}
-            hits = self.web_searcher.search(str(call.args.get("query", "")))
+            try:
+                hits = self.web_searcher.search(str(call.args.get("query", "")))
+            except LLMUnavailable:
+                # Optional tool: chat may be running on a fallback provider, so answer from
+                # the indexed sources instead of failing the whole request.
+                return {"error": "Web search is temporarily unavailable."}
             results = []
             for hit in hits:
                 n = sum(1 for cid in state.retrieved if cid.startswith("web:")) + 1
