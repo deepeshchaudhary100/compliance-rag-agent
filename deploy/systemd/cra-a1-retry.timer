@@ -1,9 +1,9 @@
 [Unit]
-Description=Retry the Ampere A1 launch every 5 minutes until capacity is available
+Description=Retry the Ampere A1 launch every 10 minutes until capacity is available
 
 [Timer]
 OnBootSec=3min
-OnUnitActiveSec=5min
+OnUnitActiveSec=10min
 RandomizedDelaySec=60s
 Persistent=true
 

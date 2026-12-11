@@ -12,7 +12,7 @@ set -euo pipefail
 STATE_DIR=/var/lib/cra-a1
 NAME=cra-a1
 BOOT_GB=50
-SHAPES=("4 24" "2 12")  # OCPUs and GB of memory, largest first
+SHAPES=("4 24" "2 12")  # OCPUs and GB of memory; one launch per run, alternating
 
 mkdir -p "$STATE_DIR"
 if [[ -f "$STATE_DIR/done" ]]; then
@@ -21,6 +21,9 @@ if [[ -f "$STATE_DIR/done" ]]; then
 fi
 
 export OCI_CLI_AUTH=instance_principal
+# One launch request per run and no CLI-side retries: OCI throttles LaunchInstance per
+# tenant ("Too many requests for the tenant") when the CLI retries 429s in a burst.
+NO_RETRY=(--no-retry)
 export OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING=True
 imds() { curl -fsS -H "Authorization: Bearer Oracle" "http://169.254.169.254/opc/v2/$1"; }
 
@@ -37,7 +40,7 @@ finish() {
 }
 
 # Never create a second A1 instance (Always Free allows 4 OCPU in total).
-existing=$(oci compute instance list --compartment-id "$compartment" --all \
+existing=$(oci compute instance list "${NO_RETRY[@]}" --compartment-id "$compartment" --all \
   --query "data[?shape=='VM.Standard.A1.Flex' && \"lifecycle-state\"!='TERMINATED' && \"lifecycle-state\"!='TERMINATING'].id | [0]" \
   --raw-output 2>/dev/null || true)
 if [[ -n "$existing" && "$existing" != "null" ]]; then
@@ -54,30 +57,34 @@ mapfile -t ads < <(oci iam availability-domain list --compartment-id "$compartme
   --query 'data[].name' --raw-output 2>/dev/null | jq -r '.[]' 2>/dev/null || true)
 [[ ${#ads[@]} -gt 0 ]] || ads=("$home_ad")
 
+# Alternate shape and AD across runs so each run sends a single launch request.
+attempt=$(( $(cat "$STATE_DIR/attempt" 2>/dev/null || echo 0) + 1 ))
+echo "$attempt" >"$STATE_DIR/attempt"
+combos=()
+for ad in "${ads[@]}"; do for shape in "${SHAPES[@]}"; do combos+=("$ad|$shape"); done; done
+pick=${combos[$(( (attempt - 1) % ${#combos[@]} ))]}
+ad=${pick%%|*}
+read -r ocpus mem <<<"${pick#*|}"
+
 keyfile=$(mktemp)
 trap 'rm -f "$keyfile"' EXIT
 printf '%s\n' "$ssh_keys" >"$keyfile"
 
-for ad in "${ads[@]}"; do
-  for shape in "${SHAPES[@]}"; do
-    read -r ocpus mem <<<"$shape"
-    echo "trying $ocpus OCPU / ${mem} GB in $ad"
-    if out=$(oci compute instance launch \
-        --compartment-id "$compartment" --availability-domain "$ad" \
-        --shape VM.Standard.A1.Flex \
-        --shape-config "{\"ocpus\": $ocpus, \"memoryInGBs\": $mem}" \
-        --image-id "$image" --subnet-id "$subnet" --assign-public-ip true \
-        --boot-volume-size-in-gbs "$BOOT_GB" --display-name "$NAME" \
-        --ssh-authorized-keys-file "$keyfile" \
-        --query 'data.id' --raw-output 2>&1); then
-      finish "launched $out ($ocpus OCPU / ${mem} GB, $ad)"
-      exit 0
-    fi
-    reason=$(grep -oE 'Out of host capacity|LimitExceeded|NotAuthorized[A-Za-z]*|"message": "[^"]*"' <<<"$out" | head -1)
-    echo "not yet: ${reason:-$(tail -c 300 <<<"$out")}"
-    if grep -q 'NotAuthorized' <<<"$out"; then
-      echo "the dynamic group or policy is missing; fix it and the next run retries" >&2
-      exit 1
-    fi
-  done
-done
+echo "attempt $attempt: trying $ocpus OCPU / ${mem} GB in $ad"
+if out=$(oci compute instance launch "${NO_RETRY[@]}" \
+    --compartment-id "$compartment" --availability-domain "$ad" \
+    --shape VM.Standard.A1.Flex \
+    --shape-config "{\"ocpus\": $ocpus, \"memoryInGBs\": $mem}" \
+    --image-id "$image" --subnet-id "$subnet" --assign-public-ip true \
+    --boot-volume-size-in-gbs "$BOOT_GB" --display-name "$NAME" \
+    --ssh-authorized-keys-file "$keyfile" \
+    --query 'data.id' --raw-output 2>&1); then
+  finish "launched $out ($ocpus OCPU / ${mem} GB, $ad)"
+  exit 0
+fi
+reason=$(grep -oE 'Out of host capacity|LimitExceeded|NotAuthorized[A-Za-z]*|"message": "[^"]*"' <<<"$out" | head -1)
+echo "not yet: ${reason:-$(tail -c 300 <<<"$out")}"
+if grep -q 'NotAuthorized' <<<"$out"; then
+  echo "the dynamic group or policy is missing; fix it and the next run retries" >&2
+  exit 1
+fi
