@@ -1,0 +1,8 @@
+[Unit]
+Description=Try to launch an Always Free Ampere A1 VM (stops itself once one exists)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cra-a1-retry
