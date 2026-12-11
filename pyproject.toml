@@ -19,6 +19,8 @@ dependencies = [
   "uvicorn[standard]>=0.30",
   "python-multipart>=0.0.9",
   "slowapi>=0.1.9",
+  "authlib>=1.3",
+  "itsdangerous>=2.2",
 ]
 
 [project.optional-dependencies]
