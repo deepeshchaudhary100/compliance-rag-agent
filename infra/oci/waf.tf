@@ -102,10 +102,10 @@ resource "oci_waf_web_app_firewall_policy" "web" {
     # SQL injection, XSS and the rest of the Recommended set, on the URL, query and
     # headers: blocked.
     rules {
+      # Not on /auth/: Google's OAuth callback carries scope URLs in the query, which
+      # these rules read as an attack (the app checks the signed state there itself).
       type                       = "PROTECTION"
       name                       = "recommended-block"
-      # OAuth callbacks carry Google's scope URLs in the query, which the SQLi/XSS rules
-      # read as an attack; the app checks the signed state itself on these paths.
       condition_language         = "JMESPATH"
       condition                  = "!starts_with(http.request.url.path, '/auth/')"
       action_name                = var.waf_block_protections ? "block-403" : "log-only"
@@ -124,10 +124,10 @@ resource "oci_waf_web_app_firewall_policy" "web" {
     dynamic "rules" {
       for_each = length(local.waf_sqli_extra) > 0 ? [1] : []
       content {
+        # Not on /auth/: Google's OAuth callback carries scope URLs in the query, which
+        # these rules read as an attack (the app checks the signed state there itself).
         type                       = "PROTECTION"
         name                       = "sqli-extra-block"
-        # OAuth callbacks carry Google's scope URLs in the query, which the SQLi/XSS rules
-        # read as an attack; the app checks the signed state itself on these paths.
         condition_language         = "JMESPATH"
         condition                  = "!starts_with(http.request.url.path, '/auth/')"
         action_name                = var.waf_block_protections ? "block-403" : "log-only"
