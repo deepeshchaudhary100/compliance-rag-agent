@@ -45,14 +45,14 @@ def test_two_files_one_source_unique_ids_and_urls(tmp_path):
 
 
 # I1: an embedding rate limit inside a tool surfaces as LLMUnavailable
-def test_rate_limit_inside_tool_propagates(store):
+def test_embedding_rate_limit_inside_tool_falls_back_to_keywords(store):
+    # Was: the 429 propagated and failed the chat. Now keyword search answers instead.
     def boom(query, k):
         raise LLMUnavailable("429")
 
     store.dense_search = boom
-    llm = FakeLLM([LLMResponse(None, [ToolCall("search_controls", {"query": "x"})])])
-    with pytest.raises(LLMUnavailable):
-        Agent(llm, HybridRetriever(store), retrieval_mode="hybrid").run("q")
+    hits = HybridRetriever(store).search("requirement SC-7", k=3, mode="hybrid")
+    assert hits
 
 
 # I2: httpx timeouts are retryable; unexpected errors give JSON with request_id

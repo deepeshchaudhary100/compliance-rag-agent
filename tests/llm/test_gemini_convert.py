@@ -213,3 +213,28 @@ def test_signature_rejection_moves_the_chain_on_without_benching_the_model():
     with pytest.raises(LLMUnavailable) as info:
         chat.generate(_turn(), [{"name": "search_controls", "description": "d", "parameters": {}}])
     assert info.value.retry_after == 0
+
+
+def test_query_embedding_gives_up_fast_document_embedding_rides_it_out():
+    import pytest
+    from google.genai import errors
+
+    from cra.config import Settings
+    from cra.llm.base import LLMUnavailable
+    from cra.llm.gemini import GeminiEmbedder
+
+    calls = []
+
+    class Models:
+        def embed_content(self, **kw):
+            calls.append(1)
+            raise errors.APIError(429, {"error": {"message": "per minute"}})
+
+    class Client:
+        models = Models()
+
+    emb = GeminiEmbedder(Settings(_env_file=None, gemini_api_key="k"), client=Client())
+    emb._sleep = lambda s: None
+    with pytest.raises(LLMUnavailable):
+        emb.embed(["q"], task="query")
+    assert len(calls) == 2  # one retry, then the keyword fallback answers

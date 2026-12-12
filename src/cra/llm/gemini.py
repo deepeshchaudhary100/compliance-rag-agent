@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -61,6 +62,7 @@ class GeminiEmbedder(_LazyClient):
     def __init__(self, settings: Settings, client: genai.Client | None = None):
         super().__init__(settings, client)
         self.model = settings.embed_model
+        self._sleep = time.sleep
 
     def embed(self, texts: list[str], task: Literal["document", "query"]) -> list[list[float]]:
         task_type = "RETRIEVAL_DOCUMENT" if task == "document" else "RETRIEVAL_QUERY"
@@ -73,8 +75,11 @@ class GeminiEmbedder(_LazyClient):
                     model=self.model, contents=b, config=config
                 ),
                 is_retryable,
-                attempts=6,  # 5, 10, 20, 40, 80 s: rides out per-minute free-tier quotas
+                # Indexing rides out per-minute quotas (5, 10, 20, 40, 80 s); a chat query
+                # retries once, then search falls back to keywords instead of hanging.
+                attempts=6 if task == "document" else 2,
                 base_delay=5.0,
+                sleep=self._sleep,
             )
             out.extend(list(e.values) for e in result.embeddings)
         return out

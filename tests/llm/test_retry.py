@@ -53,7 +53,24 @@ def test_waits_as_long_as_the_provider_asks():
         fn,
         lambda e: isinstance(e, Limited),
         sleep=slept.append,
-        retry_after_of=lambda e: 12.0,
+        retry_after_of=lambda e: 3.0,
     )
     assert out == "ok"
-    assert slept == [12.0]  # the provider's reset time, not the 2 s backoff
+    assert slept == [3.0]  # the provider's reset time, not the 2 s backoff
+
+
+def test_a_wait_longer_than_a_few_seconds_hands_over_at_once():
+    """A user is waiting: rather than sleep 12 s, let the next model in the chain answer."""
+
+    class Limited(Exception):
+        pass
+
+    slept = []
+
+    def fn():
+        raise Limited()
+
+    with pytest.raises(LLMUnavailable) as info:
+        call_with_retry(fn, lambda e: True, sleep=slept.append, retry_after_of=lambda e: 12.0)
+    assert slept == []
+    assert info.value.retry_after == 12.0

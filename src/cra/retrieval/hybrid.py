@@ -52,7 +52,11 @@ class HybridRetriever:
         self.reranker = reranker
 
     def search(self, query: str, k: int = 5, mode: Mode = "hybrid_rerank") -> list[Hit]:
-        dense = self.store.dense_search(query, POOL)
+        try:
+            dense = self.store.dense_search(query, POOL)
+        except Exception as exc:  # embedding quota or outage: keyword search still answers
+            log.warning("dense_search_unavailable", fallback="bm25", error=str(exc)[:200])
+            dense, mode = [], ("hybrid" if mode == "dense" else mode)
         if mode == "dense":
             return [Hit(self.store.get(cid), s) for cid, s in dense[:k]]
 

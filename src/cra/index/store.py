@@ -99,6 +99,8 @@ class IndexStore:
     ):
         self.path = Path(path)
         self.embedder = embedder
+        # Repeat questions (examples, eval, popular asks) skip the embedding API.
+        self._query_vectors: dict[str, list[float]] = {}
         # Free-tier embedding quotas are per minute in tokens: a batch above the limit can
         # never succeed, so batches are sized to 80% of it and sends are paced.
         self._pacer = TokenPacer(tokens_per_minute, clock, sleep)
@@ -224,7 +226,12 @@ class IndexStore:
 
     def dense_search(self, query: str, k: int) -> list[tuple[str, float]]:
         self._load()
-        vector = self.embedder.embed([query], task="query")[0]
+        vector = self._query_vectors.get(query)
+        if vector is None:
+            vector = self.embedder.embed([query], task="query")[0]
+            if len(self._query_vectors) >= 512:  # bounded: drop the oldest
+                self._query_vectors.pop(next(iter(self._query_vectors)))
+            self._query_vectors[query] = vector
         res = self._collection().query(query_embeddings=[vector], n_results=k)
         pairs = zip(res["ids"][0], res["distances"][0], strict=True)
         return [(cid, 1.0 - dist) for cid, dist in pairs]
