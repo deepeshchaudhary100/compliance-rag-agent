@@ -174,6 +174,17 @@ def create_app(
             recent.append(time.monotonic())
             raise HTTPException(401, "Authentication required", {"WWW-Authenticate": "Basic"})
 
+    def require_admin(
+        request: Request, creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]
+    ) -> None:
+        """Owner's OAuth session first (no password prompt for anyone else), then the password."""
+        if settings.admin_owner_session and oauth.providers:
+            uid = request.session.get("uid")
+            user = get_access().get_user(uid) if isinstance(uid, int) else None
+            if user is None or user.email.strip().lower() not in settings.admin_email_set:
+                raise access_routes.AdminSignInRequired()
+        require_auth(request, creds)
+
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         rid = uuid.uuid4().hex
@@ -207,7 +218,7 @@ def create_app(
     rate = limiter.limit(lambda: settings.rate_limit)
 
     resolve_caller = access_routes.install(
-        app, settings, get_access, mailer, oauth, secret, Depends(require_auth)
+        app, settings, get_access, mailer, oauth, secret, Depends(require_admin)
     )
 
     def caller(
@@ -308,11 +319,11 @@ def create_app(
         return {**result, "request_id": rid, "remaining": remaining, "cached": False}
 
     @app.get("/metrics", include_in_schema=False)
-    def metrics(_: Annotated[None, Depends(require_auth)]):
+    def metrics(_: Annotated[None, Depends(require_admin)]):
         return Response(get_ledger().prometheus(), media_type="text/plain; version=0.0.4")
 
     @app.get("/admin/usage", include_in_schema=False)
-    def usage_page(_: Annotated[None, Depends(require_auth)]):
+    def usage_page(_: Annotated[None, Depends(require_admin)]):
         import html
 
         esc = html.escape
@@ -340,8 +351,9 @@ def create_app(
             f"<tbody>{usage}</tbody></table>"
             "<h2>Chat outcomes</h2><table><thead><tr><th>Day</th><th>Outcome</th><th>Count</th>"
             f"</tr></thead><tbody>{outcomes}</tbody></table>"
-            "<p><small>Cost is shown only for models with a price in MODEL_PRICES; the free "
-            "tiers cost nothing. Prometheus counters: <code>/metrics</code>.</small></p>"
+            "<p><small>Every model call is listed, free tiers included: chat, example answers "
+            "and eval runs. Cost is filled in only for models with a price in MODEL_PRICES; "
+            "blank means free. Prometheus counters: <code>/metrics</code>.</small></p>"
             "</body></html>"
         )
         return HTMLResponse(body)

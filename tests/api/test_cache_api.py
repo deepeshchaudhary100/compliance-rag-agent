@@ -50,6 +50,7 @@ def env(tmp_path):
         public_url="https://rag.example",
         terms_version=VERSION,
         default_daily_limit=1,
+        admin_owner_session=False,  # owner gate: tests/api/test_access_flow.py
     )
     access = AccessStore(tmp_path / "app.db", owner_email=OWNER, default_limit=1)
     oauth, agent, store = FakeOAuth(), CountingAgent(), Store()

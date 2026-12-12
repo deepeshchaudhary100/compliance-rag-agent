@@ -249,6 +249,11 @@ def main(argv: list[str] | None = None) -> int:
             model=settings.rerank_model, cache_dir=str(settings.models_dir)
         )
         llm, judge = eval_llms(settings, args.chat_provider, args.judge_provider)
+        from cra.ops.store import MeteredLLM, UsageLedger
+
+        # Eval calls spend the same free quota, so they show on /admin/usage too.
+        ledger = UsageLedger(settings.data_dir / "ops.db", prices=settings.model_price_map)
+        llm, judge = MeteredLLM(llm, ledger), MeteredLLM(judge, ledger)
         answer_label = args.chat_provider or f"{settings.chat_provider} (+failover)"
     retriever = HybridRetriever(store, reranker)
 

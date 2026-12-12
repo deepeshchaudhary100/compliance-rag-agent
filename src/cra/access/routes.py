@@ -1,6 +1,7 @@
 """Sign-in, access requests, owner decisions, the admin page and per-user quotas."""
 
 import html
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -55,6 +56,17 @@ class AccessRequestBody(BaseModel):
 EXPIRED_LINK_HTML = (
     "<p>The request is still waiting. Decide it on the <a href='/admin'>admin page</a>.</p>"
 )
+
+
+def _provider_name(provider: str) -> str:
+    return {"google": "Google", "github": "GitHub"}.get(provider, provider)
+
+
+class AdminSignInRequired(Exception):
+    """Admin page opened without the owner's sign-in; answered with a sign-in page."""
+
+
+_ADMIN_NEXT = re.compile(r"^/admin(/[a-z]+)*$")
 
 
 def check_origin(settings: Settings, request: Request) -> None:
@@ -160,8 +172,9 @@ def install(
         reject = f"{base}/admin/decide?token={make_token(secret, rid, 'reject')}"
         mailer.send(
             settings.owner_email,
-            f"Access request from {user.name} <{user.email}>",
-            f"{user.name} <{user.email}> (signed in with {user.provider}) asks for access.\n\n"
+            f"Access request from {user.name} <{user.email}> via {_provider_name(user.provider)}",
+            f"{user.name} <{user.email}> (signed in with {_provider_name(user.provider)}) "
+            "asks for access.\n\n"
             f"Company: {body.company}\nRole: {body.role}\nPurpose: {body.purpose}\n\n"
             f"Approve: {approve}\n\nReject: {reject}\n\n"
             f"Both links open a confirm page and expire in 48 hours.\n"
@@ -205,12 +218,19 @@ def install(
     # --- sign-in ----------------------------------------------------------
 
     @app.get("/auth/{provider}/login")
-    async def auth_login(request: Request, provider: str, accept: str | None = None):
+    async def auth_login(
+        request: Request, provider: str, accept: str | None = None, next: str | None = None
+    ):
         if provider not in oauth.providers:
             raise HTTPException(404, "Unknown sign-in provider")
         if accept != settings.terms_version:
             raise HTTPException(400, "Accept the Terms and Privacy Policy to sign in.")
         request.session["consent"] = settings.terms_version
+        # Only same-site admin paths: never an open redirect.
+        if next and _ADMIN_NEXT.match(next):
+            request.session["next"] = next
+        else:
+            request.session.pop("next", None)
         if settings.public_url:
             redirect_uri = f"{settings.public_url.rstrip('/')}/auth/{provider}/callback"
         else:
@@ -237,8 +257,36 @@ def install(
             user.id, settings.terms_version, ip, request.headers.get("user-agent")
         )
         access.log(f"user:{user.id}", "sign_in", provider, ip)
+        next_path = request.session.get("next")
         request.session.clear()
         request.session["uid"] = user.id
+        if not (isinstance(next_path, str) and _ADMIN_NEXT.match(next_path)):
+            next_path = "/"
+        return RedirectResponse(next_path, 303)
+
+    @app.exception_handler(AdminSignInRequired)
+    async def admin_sign_in(request: Request, exc: AdminSignInRequired):
+        esc = html.escape
+        path = request.url.path if _ADMIN_NEXT.match(request.url.path) else "/admin"
+        links = "".join(
+            f"<p><a class='button' href='/auth/{esc(p)}/login?accept="
+            f"{esc(settings.terms_version)}&amp;next={esc(path)}'>Sign in with "
+            f"{esc(_provider_name(p))}</a></p>"
+            for p in oauth.providers
+        )
+        body = (
+            "<p>This page is for the site owner. Sign in with the owner account; "
+            "the admin password is asked after that.</p>"
+            f"{links}<p><small>Signing in means you accept the "
+            "<a href='/terms'>Terms</a> and <a href='/privacy'>Privacy Policy</a>."
+            "</small></p>"
+        )
+        return _page("Owner sign-in", body, 403)
+
+    @app.post("/admin/logout", include_in_schema=False)
+    def admin_logout(request: Request):
+        check_origin(settings, request)
+        request.session.clear()
         return RedirectResponse("/", 303)
 
     @app.post("/auth/logout")
@@ -355,6 +403,7 @@ def install(
         esc = html.escape
         body = (
             f"<p><strong>{esc(user.name)}</strong> &lt;{esc(user.email)}&gt;<br>"
+            f"Signed in with {esc(_provider_name(user.provider))}<br>"
             f"{esc(req.company)} · {esc(req.role)}</p><blockquote>{esc(req.purpose)}"
             f"</blockquote><form method='post' action='/admin/decide'>"
             f"<input type='hidden' name='token' value='{esc(token)}'>"
@@ -386,7 +435,8 @@ def install(
         for r in access.pending_requests():
             u = users.get(r.user_id)
             rows.append(
-                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · {esc(u.provider)}</small></td>"
+                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · "
+                f"{esc(_provider_name(u.provider))}</small></td>"
                 f"<td>{esc(r.company)}<br><small>{esc(r.role)}</small></td>"
                 f"<td>{esc(r.purpose)}</td><td>{esc(r.created_at)}</td><td>"
                 f"<form method='post' action='/admin/requests/{r.id}'>"
@@ -406,7 +456,8 @@ def install(
             limit = "" if u.daily_limit is None else str(u.daily_limit)
             toggle = "revoke" if u.status == "approved" else "approve"
             urows.append(
-                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · {esc(u.provider)}</small></td>"
+                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · "
+                f"{esc(_provider_name(u.provider))}</small></td>"
                 f"<td>{esc(u.status)}</td><td>{access.used_today(u.id, day)}</td><td>"
                 f"<form method='post' action='/admin/users/{u.id}' class='inline'>"
                 f"<input name='daily_limit' value='{limit}' size='4' placeholder='∞'>"
@@ -420,6 +471,8 @@ def install(
             for e in access.recent_log(30)
         )
         body = (
+            "<form method='post' action='/admin/logout' class='inline'>"
+            "<button class='secondary'>Sign out</button></form> "
             "<p><a href='/admin/usage'>Model usage and costs →</a></p>"
             f"<h2>Pending requests</h2>{pending}"
             "<h2>Users</h2><table><thead><tr><th>User</th><th>Status</th><th>Used today</th>"

@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     basic_auth_password: str | None = None
     # Without basic auth the API refuses requests unless this is explicitly true (local use).
     allow_anonymous: bool = False
+    # Admin pages (/admin, /admin/usage, /metrics) also need the owner signed in with
+    # Google/GitHub (their 2FA), not just the password. Off only when no OAuth is set up.
+    admin_owner_session: bool = True
+    # Sign-in emails allowed to open admin pages (comma-separated). Empty: OWNER_EMAIL.
+    # Separate because the mailbox that gets alerts need not be a Google/GitHub login.
+    admin_emails: str = ""
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        raw = self.admin_emails or self.owner_email or ""
+        return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
     rate_limit: str = "20/minute"
     retrieval_mode: RetrievalMode = "hybrid_rerank"
     # TinyBERT (ms-marco-TinyBERT-L-2-v2, ~4 MB) suits 1 GB VMs; MiniLM is more accurate.

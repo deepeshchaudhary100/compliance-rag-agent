@@ -75,6 +75,7 @@ def env(tmp_path):
             public_url="https://rag.example",
             terms_version=VERSION,
             default_daily_limit=over.pop("limit", 10),
+            admin_owner_session=over.pop("owner_gate", False),
             **over,
         )
         access = AccessStore(
@@ -192,7 +193,8 @@ def test_request_emails_owner_with_decision_links(env):
     assert c.get("/api/me").json()["user"]["status"] == "pending"
     to, subject, body = mail.sent[0]
     assert to == OWNER
-    assert "asha@example.com" in subject
+    assert "asha@example.com" in subject and "via Google" in subject
+    assert "signed in with Google" in body
     assert len(links(body)) == 2
     assert "<b>Acme</b>" in body  # plain-text email: shown as typed, never as HTML
 
@@ -220,6 +222,7 @@ def test_decision_link_confirm_then_approve_once(env):
         approve, reject = reject, approve
     page = c.get(approve)  # GET only shows a confirm page (mail scanners prefetch links)
     assert page.status_code == 200 and "<form" in page.text
+    assert "Signed in with Google" in page.text
     assert c.get("/api/me").json()["user"]["status"] == "pending"
     token = approve.split("token=")[1]
     done = c.post("/admin/decide", data={"token": token})
@@ -428,3 +431,70 @@ def test_revoked_user_cannot_reapply(env):
     access.update_user(uid, status="revoked")
     assert c.get("/api/me").json()["user"].get("reapply") is None
     assert request_access(c).status_code == 409
+
+
+# --- admin needs the owner's sign-in as well as the password ----------------------
+
+
+def test_admin_refuses_anonymous_without_password_prompt(env):
+    c, *_ = env(owner_gate=True)
+    for path in ("/admin", "/admin/usage", "/metrics"):
+        r = c.get(path, headers=ADMIN)  # right password, but nobody signed in
+        assert r.status_code == 403, path
+        assert "www-authenticate" not in r.headers  # no prompt to brute-force
+
+
+def test_admin_refuses_signed_in_non_owner(env):
+    c, *_ = env(owner_gate=True)
+    sign_in(c)  # asha@example.com
+    assert c.get("/admin", headers=ADMIN).status_code == 403
+
+
+def test_admin_needs_owner_session_and_password(env):
+    c, _, oauth, _, _ = env(owner_gate=True)
+    oauth.next = Identity("google", "o1", OWNER, "Owner", None)
+    sign_in(c)
+    assert c.get("/admin").status_code == 401  # owner, but no password
+    assert c.get("/admin", headers=ADMIN).status_code == 200
+    assert c.get("/admin/usage", headers=ADMIN).status_code == 200
+
+
+def test_admin_shows_owner_sign_in_page_and_returns_to_admin(env):
+    c, _, oauth, _, _ = env(owner_gate=True)
+    page = c.get("/admin")
+    assert page.status_code == 403 and "text/html" in page.headers["content-type"]
+    assert f"/auth/google/login?accept={VERSION}&amp;next=/admin" in page.text
+    oauth.next = Identity("google", "o1", OWNER, "Owner", None)
+    r = c.get(f"/auth/google/login?accept={VERSION}&next=/admin", follow_redirects=False)
+    r = c.get(r.headers["location"], follow_redirects=False)  # fake provider -> callback
+    assert r.headers["location"] == "/admin"
+
+
+def test_login_next_only_allows_admin_paths(env):
+    c, _, oauth, _, _ = env(owner_gate=True)
+    for bad in ("https://evil.example", "//evil.example", "/admin@evil", "/\\evil"):
+        r = c.get(f"/auth/google/login?accept={VERSION}&next={bad}", follow_redirects=False)
+        r = c.get(r.headers["location"], follow_redirects=False)
+        assert r.headers["location"] == "/", bad
+
+
+def test_admin_sign_out_closes_admin(env):
+    c, _, oauth, _, _ = env(owner_gate=True)
+    oauth.next = Identity("google", "o1", OWNER, "Owner", None)
+    sign_in(c)
+    page = c.get("/admin", headers=ADMIN)
+    assert "action='/admin/logout'" in page.text
+    r = c.post("/admin/logout", headers=ADMIN, follow_redirects=False)
+    assert r.status_code == 303
+    assert c.get("/admin", headers=ADMIN).status_code == 403
+
+
+def test_admin_emails_separate_from_owner_mailbox(env):
+    c, _, oauth, _, _ = env(owner_gate=True, admin_emails="me@gmail.example, Ops@x.example")
+    oauth.next = Identity("google", "m1", "me@gmail.example", "Me", None)
+    sign_in(c)
+    assert c.get("/admin", headers=ADMIN).status_code == 200
+    c.post("/admin/logout", headers=ADMIN)
+    oauth.next = Identity("google", "o1", OWNER, "Owner", None)
+    sign_in(c)  # OWNER_EMAIL alone no longer opens admin once ADMIN_EMAILS is set
+    assert c.get("/admin", headers=ADMIN).status_code == 403
