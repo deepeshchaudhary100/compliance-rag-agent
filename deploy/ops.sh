@@ -205,7 +205,8 @@ deploy/systemd/cra-backup.service:/etc/systemd/system/cra-backup.service \
 deploy/systemd/cra-backup.timer:/etc/systemd/system/cra-backup.timer \
 deploy/systemd/cra-cert.service:/etc/systemd/system/cra-cert.service \
 deploy/systemd/cra-cert.timer:/etc/systemd/system/cra-cert.timer \
-deploy/systemd/cra-deploy.path:/etc/systemd/system/cra-deploy.path"
+deploy/systemd/cra-deploy.path:/etc/systemd/system/cra-deploy.path \
+deploy/systemd/cra-boot.service:/etc/systemd/system/cra-boot.service"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -228,6 +229,8 @@ sync_config() {
     systemctl daemon-reload
     systemctl enable --now cra-cert.timer >/dev/null 2>&1 || true
     systemctl enable --now cra-deploy.path >/dev/null 2>&1 || true
+    # Next boot only: starting it here would restart the app on every config sync.
+    systemctl enable cra-boot.service >/dev/null 2>&1 || true
   fi
 }
 
