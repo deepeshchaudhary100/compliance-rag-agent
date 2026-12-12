@@ -190,3 +190,13 @@ def test_audit_tool_has_no_empty_parameters():
     from cra.agent.tools import AUDIT_GCP
 
     assert "parameters" not in AUDIT_GCP
+
+
+def test_httpx2_timeouts_are_retryable():
+    """Newer google-genai uses the httpx2 package; its timeouts must fail over too."""
+    base = type("TransportError", (Exception,), {"__module__": "httpx2._exceptions"})
+    timeout = type("TimeoutException", (base,), {"__module__": "httpx2._exceptions"})
+    read = type("ReadTimeout", (timeout,), {"__module__": "httpx2._exceptions"})
+    assert is_retryable(read("The read operation timed out"))
+    other = type("TransportError", (Exception,), {"__module__": "somelib"})
+    assert not is_retryable(other("x"))

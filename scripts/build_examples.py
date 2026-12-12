@@ -31,7 +31,11 @@ def main() -> int:
     ledger = UsageLedger(settings.data_dir / "ops.db", prices=settings.model_price_map)
     out = []
     for q in QUESTIONS:
-        answer = agent.run(q)
+        try:
+            answer = agent.run(q)
+        except Exception as exc:  # one slow or failed question must not lose the others
+            print(f"[skip] {q}: {type(exc).__name__}: {exc}")
+            continue
         day = datetime.now(UTC).date()
         ledger.record_trace(answer.trace, day)
         ledger.outcome("examples", day)
@@ -48,6 +52,9 @@ def main() -> int:
             }
         )
         print(f"[ok] {q} ({len(answer.citations)} citations)")
+    if not out:
+        print("[error] no example answered; examples.json left unchanged")
+        return 1
     path = settings.data_dir / "examples.json"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, indent=2))

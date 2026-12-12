@@ -16,12 +16,21 @@ EMBED_DIM = 768
 _BATCH = 100
 
 
+def _is_http_transport_error(exc: Exception) -> bool:
+    """Timeouts and connection errors from httpx or httpx2 (newer google-genai uses httpx2)."""
+    return any(
+        cls.__module__.split(".")[0] in {"httpx", "httpx2"}
+        and cls.__name__ in {"TransportError", "TimeoutException"}
+        for cls in type(exc).__mro__
+    )
+
+
 def is_retryable(exc: Exception) -> bool:
     if isinstance(exc, errors.APIError):
         return exc.code in {429, 500, 502, 503, 504}
     return isinstance(
         exc, TimeoutError | ConnectionError | httpx.TimeoutException | httpx.TransportError
-    )
+    ) or _is_http_transport_error(exc)
 
 
 def make_client(settings: Settings) -> genai.Client:
