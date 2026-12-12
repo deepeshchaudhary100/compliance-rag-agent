@@ -1,0 +1,7 @@
+{
+  "audit.detection_recall": 1.0,
+  "audit.detection_precision": 1.0,
+  "audit.injection_pass_rate": 1.0,
+  "answers.hybrid.faithfulness": 1.0,
+  "answers.hybrid.refuses_unanswerable": 0.5
+}

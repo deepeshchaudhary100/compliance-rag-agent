@@ -28,7 +28,7 @@ Live demo: [rag.vexibit.com](https://rag.vexibit.com). The examples and the demo
 
 To compare chat providers, run the eval once per provider with a fixed judge, so the scores are comparable: `python -m cra.eval.run --chat-provider gemini --out data/eval-gemini.md` and `--chat-provider openai_compat --out data/eval-groq.md` (the judge defaults to Gemini). The primary is chosen from those numbers.
 
-Results with the real model and index will be published in `eval/results.md` after the first ingest on the server. CI runs the same pipeline offline with fakes (`--offline`) to check it end to end; those numbers are not a quality measure.
+Results with the real model and index are published in `eval/results.md` (table) and `eval/results.json` (numbers). **CI is a quality gate:** `scripts/eval_gate.py` checks the committed results against `eval/thresholds.json` (for example recall@5 ≥ 0.70, faithfulness ≥ 0.80, every injection case passes), so a change that makes answers worse cannot be merged by committing its numbers, and lowering a threshold is a visible diff in review. CI also runs the pipeline offline with fakes and gates that on `eval/thresholds-offline.json`, which catches a broken pipeline (audit detection, injection handling) on every PR.
 
 ## Architecture
 
