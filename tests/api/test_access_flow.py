@@ -272,9 +272,10 @@ def test_quota_counts_successes_only(env):
     agent.error = LLMUnavailable("429")
     assert c.post("/api/chat", json={"question": "x"}).status_code == 503
     agent.error = None
+    # Different questions: a repeated one is served from the cache and would not count.
     assert c.post("/api/chat", json={"question": "x"}).json()["remaining"] == 1
-    assert c.post("/api/chat", json={"question": "x"}).json()["remaining"] == 0
-    r = c.post("/api/chat", json={"question": "x"})
+    assert c.post("/api/chat", json={"question": "y"}).json()["remaining"] == 0
+    r = c.post("/api/chat", json={"question": "z"})
     assert r.status_code == 429
     assert "daily limit" in r.json()["detail"]
 

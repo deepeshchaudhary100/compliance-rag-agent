@@ -62,6 +62,10 @@ Create a personal API token on the website (API tokens → New token), then add 
 
 Tools: `ask_compliance`, `audit_gcp_snapshot` (a JSON file on your computer, or empty for the demo) and `list_my_documents`. The server only calls the public API with your token, so your access, daily limit and audit log are the same as on the website. Scripts can call the API directly with `Authorization: Bearer cra_…`. See [ADR 0010](docs/adr/0010-api-tokens-and-mcp.md).
 
+### Cache, usage and costs
+
+Identical questions (no snapshot, no personal documents) are answered from a cache keyed on the index version, so they are instant and do not use the daily limit. Every model call's tokens are recorded per model and day: `/admin/usage` shows the last 14 days (with costs if `MODEL_PRICES` is set) and `/metrics` exposes Prometheus counters. See [ADR 0011](docs/adr/0011-answer-cache-and-usage.md).
+
 ## Security and operations
 
 The details are in [`SECURITY.md`](SECURITY.md). In short:

@@ -60,7 +60,8 @@ function renderAnswer(data) {
   const node = answerNode(data);
   const llm = (data.trace || []).filter((t) => t.type === "llm" && t.model);
   const model = llm.length ? ` · ${llm[llm.length - 1].model}` : "";
-  node.append(el("div", { class: "meta" }, `request ${data.request_id}${model}`));
+  const cached = data.cached ? " · cached answer (did not use your daily limit)" : "";
+  node.append(el("div", { class: "meta" }, `request ${data.request_id}${model}${cached}`));
   const examples = $("#examples");
   if (examples) examples.remove();
   $("#messages").append(node);

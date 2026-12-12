@@ -1,5 +1,6 @@
 """Application settings, read from environment variables (and .env)."""
 
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -68,6 +69,11 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     mail_from: str = "Compliance RAG Agent <noreply@notify.vexibit.com>"
     default_daily_limit: int = 10
+    # Answers to the same question (no snapshot, no user documents) are reused this long.
+    cache_ttl_hours: int = 168
+    # Optional USD prices per million tokens, e.g. {"gemini-3.8-flash": [0.3, 2.5]}.
+    # Models without a price show tokens only.
+    model_prices: str = ""
     # Bump when the Terms or Privacy Policy change: users accept again at next sign-in.
     terms_version: str = "2026-12-11"
 
@@ -78,6 +84,13 @@ class Settings(BaseSettings):
     @property
     def gemini_last_resort_list(self) -> list[str]:
         return [m.strip() for m in self.gemini_last_resort_models.split(",") if m.strip()]
+
+    @property
+    def model_price_map(self) -> dict[str, tuple[float, float]]:
+        if not self.model_prices.strip():
+            return {}
+        data = json.loads(self.model_prices)
+        return {str(k): (float(v[0]), float(v[1])) for k, v in data.items()}
 
     @property
     def app_db(self) -> Path:
