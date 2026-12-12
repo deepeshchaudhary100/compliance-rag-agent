@@ -171,3 +171,19 @@ cat data/eval/gemini.md data/eval/groq.md
 ```
 
 Commit the better run as `eval/results.md` and `eval/results.json`; CI then gates every later change on `eval/thresholds.json`.
+
+## SSH via Bastion (Windows, one command)
+
+One-time setup on the laptop:
+
+```powershell
+# 1. OCI CLI (Oracle's installer; accept the defaults)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ((New-Object System.Net.WebClient).DownloadString('https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.ps1'))"
+# 2. The script
+curl.exe -fsSLo $HOME\bastion-ssh.ps1 https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/bastion-ssh.ps1
+```
+
+Then every time: `powershell -ExecutionPolicy Bypass -File $HOME\bastion-ssh.ps1`.
+The first run asks for the bastion OCID and the VM's private IP (Terraform outputs
+`bastion_id`, `vm_private_ip`) and opens the browser to sign in to OCI. It uses a
+short-lived session token, not an API key, and reuses a Bastion session for up to 3 hours.
