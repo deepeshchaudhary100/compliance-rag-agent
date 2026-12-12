@@ -32,7 +32,7 @@ Results with the real model and index are published in `eval/results.md` (table)
 
 ## Architecture
 
-See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, no standard text in the repo, pull-based deployment, and multi-provider chat with failover.
+See [`docs/architecture.md`](docs/architecture.md) for the diagram and request flow, and [`docs/adr/`](docs/adr) for the decisions: hybrid retrieval, snapshot-first audit, Gemini free tier, no standard text in the repo, pull-based deployment, multi-provider chat with failover, and the edge (load balancer, WAF, Bastion, owner-only admin).
 
 Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), OpenAI-compatible APIs over `httpx` (Groq), ChromaDB, rank-bm25, flashrank, structlog, Docker Compose, Caddy, GitHub Actions (tests, pip-audit, Trivy, multi-arch image to GHCR), systemd pull-based deploys on an Oracle Cloud VM.
 
@@ -75,6 +75,7 @@ The details are in [`SECURITY.md`](SECURITY.md). In short:
 - A multi-stage, non-root, read-only container with all capabilities dropped.
 - `pip-audit` and Trivy in CI, plus Dependabot.
 - Pull-based deploys, so CI never holds SSH keys.
+- A load balancer with OCI WAF in front, the VM reachable only from it, SSH only through OCI Bastion, and admin pages behind the owner's Google/GitHub sign-in plus a password ([ADR 0013](docs/adr/0013-edge-waf-bastion-admin.md)).
 - Health alarms, an outside uptime check and daily backups to Object Storage, described in Terraform ([`infra/oci`](infra/oci/README.md), [ADR 0012](docs/adr/0012-monitoring-backups-terraform.md)).
 - Accepted risks are documented, with the reason each does not apply.
 
