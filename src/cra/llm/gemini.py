@@ -112,8 +112,20 @@ def to_text_contents(messages: list[Message]) -> list[types.Content]:
     return [types.Content(role=r, parts=[types.Part.from_text(text=t)]) for r, t in turns]
 
 
-def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content]]:
-    """Convert provider-neutral messages into Gemini contents plus the system instruction."""
+# Google's documented placeholder for a function call Gemini did not write (another
+# provider, or another Gemini model, started the turn). Gemini 3+ rejects a function call
+# in the history without a thought signature, and a signature only works with its model.
+SKIP_SIGNATURE = b"skip_thought_signature_validator"
+
+
+def to_contents(
+    messages: list[Message], model: str | None = None
+) -> tuple[str | None, list[types.Content]]:
+    """Convert provider-neutral messages into Gemini contents plus the system instruction.
+
+    model: the Gemini model the request goes to; an assistant turn written by that model
+    is sent back exactly as returned (real thought signatures), any other is rebuilt.
+    """
     system: str | None = None
     contents: list[types.Content] = []
     for m in messages:
@@ -124,11 +136,15 @@ def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content
                 types.Content(role="user", parts=[types.Part.from_text(text=m.content)])
             )
         elif m.role == "assistant":
-            if isinstance(m.raw, types.Content):  # keeps thought signatures intact
+            own = m.model is None or model is None or m.model == f"gemini:{model}"
+            if isinstance(m.raw, types.Content) and own:  # keeps thought signatures intact
                 contents.append(m.raw)
                 continue
             parts = [types.Part.from_text(text=m.content)] if m.content else []
-            parts += [types.Part.from_function_call(name=c.name, args=c.args) for c in m.tool_calls]
+            calls = [types.Part.from_function_call(name=c.name, args=c.args) for c in m.tool_calls]
+            if calls:
+                calls[0].thought_signature = SKIP_SIGNATURE
+            parts += calls
             contents.append(types.Content(role="model", parts=parts))
         elif m.role == "tool":
             try:
@@ -192,7 +208,7 @@ class GeminiChat(_LazyClient):
 
     def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
         if self.supports_tools:
-            system, contents = to_contents(messages)
+            system, contents = to_contents(messages, self.model)
         else:
             system, contents, tools = None, to_text_contents(messages), []
         config = types.GenerateContentConfig(
@@ -221,6 +237,10 @@ class GeminiChat(_LazyClient):
                     f"model {self.model} is not available: {exc}",
                     retry_after=RETIRED_MODEL_COOLDOWN_S,
                 ) from exc
+            if exc.code == 400 and "thought_signature" in str(exc):
+                # This conversation's history, not the model, is the problem: let the next
+                # model answer, but do not bench this one (retry_after 0).
+                raise LLMUnavailable(f"{self.model} rejected the history: {exc}", 0) from exc
             raise
         candidate = resp.candidates[0] if resp.candidates else None
         parts = (candidate.content.parts or []) if candidate and candidate.content else []

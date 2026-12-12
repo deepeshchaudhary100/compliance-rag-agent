@@ -124,3 +124,92 @@ def test_text_only_model_is_called_without_tools_or_system():
     chat.generate([Message("system", "S"), Message("user", "Q")], [{"name": "t", "parameters": {}}])
     assert seen["config"].tools is None
     assert seen["config"].system_instruction is None
+
+
+SKIP = b"skip_thought_signature_validator"
+
+
+def _turn(raw=None, model=None):
+    return [
+        Message("user", "hi"),
+        Message(
+            "assistant",
+            "",
+            tool_calls=[ToolCall("search_controls", {"q": "x"}), ToolCall("get_control", {})],
+            raw=raw,
+            model=model,
+        ),
+        Message("tool", "{}", tool_name="search_controls"),
+    ]
+
+
+def test_tool_call_from_groq_gets_a_placeholder_signature():
+    # Groq started the turn, Gemini continues it: Gemini 3 rejects a function call
+    # without a thought signature, so the documented placeholder goes on the first call.
+    _, contents = to_contents(_turn(raw={"role": "assistant"}, model="openai_compat:gpt-oss"))
+    parts = contents[1].parts
+    assert parts[0].thought_signature == SKIP
+    assert parts[1].thought_signature is None
+
+
+def test_same_gemini_model_keeps_its_real_signature():
+    from google.genai import types
+
+    raw = types.Content(
+        role="model",
+        parts=[
+            types.Part(
+                function_call=types.FunctionCall(name="search_controls", args={}),
+                thought_signature=b"real",
+            )
+        ],
+    )
+    _, contents = to_contents(_turn(raw=raw, model="gemini:gemini-x"), model="gemini-x")
+    assert contents[1] is raw
+
+
+def test_other_gemini_model_signature_is_not_reused():
+    # Signatures only work with the model that made them.
+    from google.genai import types
+
+    raw = types.Content(
+        role="model",
+        parts=[
+            types.Part(
+                function_call=types.FunctionCall(name="search_controls", args={}),
+                thought_signature=b"real",
+            )
+        ],
+    )
+    _, contents = to_contents(_turn(raw=raw, model="gemini:gemini-a"), model="gemini-b")
+    assert contents[1].parts[0].thought_signature == SKIP
+
+
+def test_signature_rejection_moves_the_chain_on_without_benching_the_model():
+    import pytest
+    from google.genai import errors
+
+    from cra.config import Settings
+    from cra.llm.base import LLMUnavailable
+    from cra.llm.gemini import GeminiChat
+
+    class Models:
+        def generate_content(self, **kw):
+            raise errors.APIError(
+                400,
+                {
+                    "error": {
+                        "message": "Function call is missing a thought_signature in "
+                        "functionCall parts.",
+                        "status": "INVALID_ARGUMENT",
+                    }
+                },
+            )
+
+    class Client:
+        models = Models()
+
+    chat = GeminiChat(Settings(_env_file=None, gemini_api_key="k"), client=Client(), model="m")
+    with pytest.raises(LLMUnavailable) as info:
+        chat.generate(_turn(), [{"name": "search_controls", "description": "d", "parameters": {}}])
+    assert info.value.retry_after == 0
