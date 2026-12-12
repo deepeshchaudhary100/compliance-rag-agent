@@ -28,3 +28,7 @@ Please open a private security advisory on this repository (Security → Advisor
 |---|---|---|---|
 | PYSEC-2026-311, PYSEC-2026-3813, PYSEC-2026-3814, PYSEC-2026-3815 | chromadb 1.5.9 (latest at time of writing; no fixed version) | All four are in Chroma's HTTP server (`/api/v2` endpoints, RBAC provider). This app uses Chroma as an embedded library (`PersistentClient`) and exposes no Chroma server. | Upgrade when a fixed release exists; Dependabot will propose it. |
 | PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406 | orjson 3.13.0, a dependency of chromadb (latest at time of writing; no fixed version) | Memory-safety bugs triggered by attacker-controlled data passed to `orjson.dumps`/`loads`. This app never calls orjson. The only data reaching embedded Chroma is float embedding vectors and chunk IDs generated from the indexed corpus, never request text or snapshot content. | Upgrade as soon as a fixed release exists; re-check if Chroma is ever run as a server or fed user-supplied metadata. |
+
+## User documents
+
+Uploaded documents are scoped to the signed-in user in every SQL statement; the agent receives a searcher bound to that user, never a user id it could change. Their text is treated as untrusted (the agent is told so, and fabricated citations are stripped). Uploads are limited by type, size, count and length, parsed in-process with pypdf (no shell-outs), and the original file is not kept. Deletion removes text and vectors immediately.
