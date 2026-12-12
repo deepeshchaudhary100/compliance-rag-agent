@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -69,6 +70,7 @@ def create_app(
     access_store: AccessStore | None = None,
     mailer=None,
     oauth=None,
+    doc_store=None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging()
@@ -104,6 +106,15 @@ def create_app(
         return access_store or AccessStore(
             settings.app_db, settings.owner_email, settings.default_daily_limit
         )
+
+    @lru_cache(maxsize=1)
+    def get_docs():
+        if doc_store is not None:
+            return doc_store
+        from cra.llm.gemini import GeminiEmbedder
+        from cra.tenant.docs import DocStore
+
+        return DocStore(settings.data_dir / "docs.db", GeminiEmbedder(settings))
 
     secret = settings.session_secret or secrets.token_hex(32)
     if not settings.session_secret:
@@ -243,8 +254,14 @@ def create_app(
         elif body.use_demo_snapshot:
             snapshot = _demo()
         rid = request_id_var.get()
+        docs = None
+        if quota_user is not None and get_docs().list(quota_user.id):
+            from cra.tenant.docs import UserDocs
+
+            docs = UserDocs(get_docs(), quota_user.id)
         try:
-            answer = agent_factory().run(body.question, snapshot=snapshot)
+            extra = {"docs": docs} if docs is not None else {}
+            answer = agent_factory().run(body.question, snapshot=snapshot, **extra)
         except LLMUnavailable as exc:
             log.warning("llm_unavailable", request_id=rid, error=str(exc))
             daily = "perday" in str(exc).lower().replace(" ", "")
@@ -256,6 +273,50 @@ def create_app(
             get_access().add_usage(quota_user.id, access_routes.today())
             remaining = quota_user.remaining(used + 1)
         return {**answer.model_dump(), "request_id": rid, "remaining": remaining}
+
+    def doc_owner(who: access_routes.Caller) -> int:
+        if who.kind != "user" or who.user is None:
+            raise HTTPException(403, "Sign in with Google or GitHub to keep your own documents.")
+        return who.user.id
+
+    @app.get("/api/docs")
+    def list_docs(who: Annotated[access_routes.Caller, Depends(caller)]):
+        uid = doc_owner(who)
+        limits = get_docs().limits
+        return {
+            "docs": [vars(d) for d in get_docs().list(uid)],
+            "limits": {"max_docs": limits.max_docs, "max_bytes": limits.max_bytes},
+        }
+
+    @app.post("/api/docs")
+    @rate
+    async def upload_doc(
+        request: Request,
+        who: Annotated[access_routes.Caller, Depends(caller)],
+        file: Annotated[UploadFile, File()],
+    ):
+        from cra.llm.base import LLMUnavailable
+        from cra.tenant.docs import DocError
+
+        uid = doc_owner(who)
+        limit = get_docs().limits.max_bytes
+        data = await file.read(limit + 1)
+        try:
+            doc = await run_in_threadpool(get_docs().add, uid, file.filename or "", data)
+        except DocError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except LLMUnavailable as exc:
+            raise HTTPException(503, RATE_LIMITED) from exc
+        get_access().log(f"user:{uid}", "doc_upload", f"{doc.id}:{doc.name}")
+        return vars(doc)
+
+    @app.delete("/api/docs/{doc_id}", status_code=204)
+    def delete_doc(doc_id: int, who: Annotated[access_routes.Caller, Depends(caller)]):
+        uid = doc_owner(who)
+        if not get_docs().delete(uid, doc_id):
+            raise HTTPException(404, "No such document")
+        get_access().log(f"user:{uid}", "doc_delete", str(doc_id))
+        return Response(status_code=204)
 
     @app.post("/api/audit")
     @rate

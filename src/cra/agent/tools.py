@@ -4,7 +4,8 @@ SEARCH_CONTROLS = {
     "name": "search_controls",
     "description": (
         "Search the indexed public standards (NIST SP 800-53 r5, PCI DSS v4, RBI IT Master "
-        "Direction, Google Cloud security docs). Returns passages with chunk IDs to cite."
+        "Direction, Google Cloud security docs) and, when the user has uploaded any, their own "
+        "documents (source 'doc'). Returns passages with chunk IDs to cite."
     ),
     "parameters": {
         "type": "object",

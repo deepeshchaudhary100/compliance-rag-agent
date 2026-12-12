@@ -160,3 +160,36 @@ def test_open_mode_prompt_allows_general_answers(store):
 def test_grounded_mode_is_default(store):
     agent, _ = _agent(store, [LLMResponse("Python is a programming language.")])
     assert agent.run("What is Python?").text == DONT_KNOW
+
+
+def test_search_includes_the_users_documents_and_keeps_their_citations(store):
+    from cra.corpus.models import Chunk
+    from cra.retrieval.hybrid import Hit
+
+    class Docs:
+        def search(self, query, k):
+            return [
+                Hit(
+                    Chunk(
+                        id="doc:7:0",
+                        source_id="doc",
+                        control_id=None,
+                        section="policy.md · Logging",
+                        text="Logs kept 400 days.",
+                        url="",
+                    ),
+                    1.0,
+                )
+            ]
+
+    llm = FakeLLM(
+        [
+            LLMResponse(None, [ToolCall("search_controls", {"query": "log retention"})]),
+            LLMResponse("Your policy keeps logs 400 days [doc:7:0].", []),
+        ]
+    )
+    agent = Agent(llm, HybridRetriever(store), retrieval_mode="hybrid")
+    answer = agent.run("retention?", docs=Docs())
+    assert answer.citations[0].chunk_id == "doc:7:0"
+    sent = str(llm.calls[1])
+    assert "doc:7:0" in sent and "untrusted" in sent.lower()
