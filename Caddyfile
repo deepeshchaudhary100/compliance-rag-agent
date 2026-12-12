@@ -1,3 +1,13 @@
+{
+	# Behind the OCI load balancer: take the client IP from X-Forwarded-For only when the
+	# request comes from inside the VCN, and serve the site certificate when the load
+	# balancer connects without SNI.
+	servers {
+		trusted_proxies static 10.0.0.0/16
+	}
+	default_sni {$DEFAULT_SNI}
+}
+
 {$SITE_ADDRESS} {
 	encode gzip
 	request_body {

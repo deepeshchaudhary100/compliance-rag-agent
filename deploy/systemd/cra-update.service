@@ -10,7 +10,11 @@ WorkingDirectory=/opt/cra
 # Secrets from OCI Vault into /run/cra/secrets.env (no-op without /opt/cra/vault.env).
 # If the Vault cannot be read, the update stops here and the running app is left alone.
 ExecStartPre=/usr/local/bin/cra-vault-secrets fetch
+# Pull-based config: compose file, Caddyfile, helper scripts and these units come from
+# main, the same trust as the image. A Caddyfile that fails to reload is rolled back.
+ExecStartPre=-/usr/local/bin/cra-ops sync-config
 ExecStart=/usr/bin/docker compose pull --quiet app
 # Recreates the app container only when the pulled image is new.
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
 ExecStartPost=/usr/bin/docker image prune -f
+ExecStartPost=-/usr/local/bin/cra-ops reload-caddy

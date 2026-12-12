@@ -25,8 +25,18 @@ case "$*" in
     ( cd "$FAKE_OS" && find . -type f ! -name '.*' | sed 's|^\./||' | sort ) ;;
   *"os object get"*)
     cp "$FAKE_OS/$(get --name)" "$(get --file)" ;;
+  *"certs-mgmt certificate list"*)
+    [[ -f "$FAKE_OS/.cert-id" ]] && cat "$FAKE_OS/.cert-id" || echo null ;;
+  *"create-by-importing-config"*)
+    f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-create.json"; echo cert1 > "$FAKE_OS/.cert-id" ;;
+  *"update-certificate-by-importing-config-details"*)
+    f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-update.json" ;;
   *) exit 3 ;;
 esac
+"""
+
+FAKE_DOCKER = r"""#!/usr/bin/env bash
+cat "$FAKE_OS/.caddy-pem"
 """
 
 FAKE_CURL = r"""#!/usr/bin/env bash
@@ -55,7 +65,8 @@ def env(tmp_path):
     (app / "vault.env").write_text("VAULT_ID=v\nKEY_ID=k\nCOMPARTMENT_ID=ocid1.compartment.c1\n")
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name, body in {"oci": FAKE_OCI, "curl": FAKE_CURL}.items():
+    (app / ".env").write_text("DOMAIN=rag.example.com\n")
+    for name, body in {"oci": FAKE_OCI, "curl": FAKE_CURL, "docker": FAKE_DOCKER}.items():
         (bindir / name).write_text(body)
         (bindir / name).chmod(0o755)
     base = {
@@ -63,6 +74,8 @@ def env(tmp_path):
         "APP_DIR": str(app),
         "OCI": str(bindir / "oci"),
         "CURL": str(bindir / "curl"),
+        "DOCKER": str(bindir / "docker"),
+        "STATE": str(tmp_path / "state"),
         "FAKE_OS": str(store),
         "WORK_DIR": str(tmp_path / "work"),
     }
@@ -119,3 +132,28 @@ def test_without_config_it_is_a_noop(env):
     (app / "vault.env").unlink()
     assert run("backup").returncode == 0
     assert not (store / ".calls").exists()
+
+
+LEAF = "-----BEGIN CERTIFICATE-----\nLEAF\n-----END CERTIFICATE-----"
+CHAIN = "-----BEGIN CERTIFICATE-----\nCHAIN\n-----END CERTIFICATE-----"
+KEY = "-----BEGIN EC PRIVATE KEY-----\nKEY\n-----END EC PRIVATE KEY-----"
+
+
+def test_sync_cert_imports_then_updates_only_when_changed(env):
+    import json
+
+    run, _, store = env
+    (store / ".caddy-pem").write_text(f"{LEAF}\n{CHAIN}\n{KEY}\n")
+    r = run("sync-cert")
+    assert r.returncode == 0, r.stderr
+    body = json.loads((store / ".cert-create.json").read_text())
+    assert "LEAF" in body["certificatePem"] and "CHAIN" not in body["certificatePem"]
+    assert "CHAIN" in body["certChainPem"] and "KEY" in body["privateKeyPem"]
+    assert body["name"] == "cra-tls"
+    assert "unchanged" in run("sync-cert").stderr  # same certificate: no API call
+    assert not (store / ".cert-update.json").exists()
+    renewed = LEAF.replace("LEAF", "LEAFX")
+    (store / ".caddy-pem").write_text(f"{renewed}\n{CHAIN}\n{KEY}\n")
+    run("sync-cert")
+    updated = json.loads((store / ".cert-update.json").read_text())
+    assert "name" not in updated and "LEAFX" in updated["certificatePem"].replace("\n", "")

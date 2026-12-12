@@ -36,6 +36,7 @@ services:
     environment:
       # A domain name gets automatic HTTPS; empty means plain HTTP on port 80.
       SITE_ADDRESS: ${DOMAIN:-:80}
+      DEFAULT_SNI: ${DOMAIN:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

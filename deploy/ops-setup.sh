@@ -8,10 +8,16 @@ REPO_RAW=https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-ag
 command -v oci >/dev/null || dnf install -y python39-oci-cli || dnf install -y oci-cli
 curl -fsSLo /usr/local/bin/cra-ops "$REPO_RAW/deploy/ops.sh"
 chmod 755 /usr/local/bin/cra-ops
-for unit in cra-health.service cra-health.timer cra-backup.service cra-backup.timer; do
+curl -fsSLo /usr/local/bin/cra-vault-secrets "$REPO_RAW/deploy/vault-secrets.sh"
+chmod 755 /usr/local/bin/cra-vault-secrets
+for f in docker-compose.yml Caddyfile; do curl -fsSLo "/opt/cra/$f" "$REPO_RAW/$f"; done
+for unit in cra-health.service cra-health.timer cra-backup.service cra-backup.timer \
+  cra-cert.service cra-cert.timer cra-update.service; do
   curl -fsSLo "/etc/systemd/system/$unit" "$REPO_RAW/deploy/systemd/$unit"
 done
 systemctl daemon-reload
-systemctl enable --now cra-health.timer cra-backup.timer
+systemctl enable --now cra-health.timer cra-backup.timer cra-cert.timer
 /usr/local/bin/cra-ops health
+(cd /opt/cra && docker compose up -d && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile)
+/usr/local/bin/cra-ops sync-cert
 echo "Installed. Test a backup now with: sudo /usr/local/bin/cra-ops backup"

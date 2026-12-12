@@ -48,3 +48,21 @@ variable "bastion_client_cidrs" {
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }
+
+variable "enable_lb" {
+  description = "Create the Always Free load balancer (10 Mbps) and WAF in front of the VM."
+  type        = bool
+  default     = false
+}
+
+variable "tls_certificate_ocid" {
+  description = "OCI Certificates certificate 'cra-tls' (created by cra-ops sync-cert); enables the HTTPS listener."
+  type        = string
+  default     = ""
+}
+
+variable "waf_rate_limit_per_minute" {
+  description = "Requests per minute per client IP before the WAF answers 429."
+  type        = number
+  default     = 300
+}
