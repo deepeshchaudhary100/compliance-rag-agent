@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     openai_compat_model: str = "openai/gpt-oss-120b"
     # Seconds to keep sending chat to the fallback after the primary fails.
     failover_cooldown_s: float = 300.0
+    # Ordered model chain, best first: comma-separated provider:model, provider being
+    # gemini, groq or openai_compat (groq = the OpenAI-compatible endpoint above). When set
+    # it replaces CHAT_MODEL / the fallback settings for the app; entries whose provider has
+    # no API key are skipped. Each model sits out until its provider says it is back.
+    model_chain: str = ""
+    # Share model cooldowns between processes (app, example build, eval) through ops.db.
+    shared_cooldowns: bool = True
     embed_model: str = "gemini-embedding-001"
     # Embedding tokens sent per minute during ingest (free tier allows 30,000; 0 = no pacing).
     embed_tokens_per_minute: int = 25_000
@@ -91,6 +98,16 @@ class Settings(BaseSettings):
     model_prices: str = ""
     # Bump when the Terms or Privacy Policy change: users accept again at next sign-in.
     terms_version: str = "2026-12-11"
+
+    @property
+    def model_chain_list(self) -> list[tuple[str, str]]:
+        out = []
+        for entry in self.model_chain.split(","):
+            provider, sep, model = entry.strip().partition(":")
+            if sep and model.strip():
+                provider = "openai_compat" if provider.strip() == "groq" else provider.strip()
+                out.append((provider, model.strip()))
+        return out
 
     @property
     def gemini_fallback_list(self) -> list[str]:

@@ -109,3 +109,17 @@ def test_metrics_and_usage_need_admin(env):
     assert 'cra_llm_tokens_total{model="m1",direction="input"} 10' in text
     page = admin.get("/admin/usage")
     assert page.status_code == 200 and "m1" in page.text
+
+
+def test_usage_page_shows_model_chain_status(env, tmp_path):
+
+    import time
+
+    from cra.ops.store import CooldownStore
+
+    c, _, _, app = env
+    CooldownStore(tmp_path / "ops.db").set("gemini:m1", time.time() + 7200, "429 per day")
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "Model chain" in page and "gemini:m1" in page
+    assert "sitting out, back in 1 h" in page and "429 per day" in page

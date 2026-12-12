@@ -1,7 +1,10 @@
 """Gemini (Google AI Studio) implementations of the model interfaces."""
 
 import json
+import re
+from datetime import UTC, datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import httpx
 from google import genai
@@ -140,6 +143,34 @@ def to_contents(messages: list[Message]) -> tuple[str | None, list[types.Content
     return system, contents
 
 
+RETIRED_MODEL_COOLDOWN_S = 6 * 3600
+
+
+def seconds_until_pacific_midnight(at: datetime | None = None) -> float:
+    """Gemini free-tier daily quotas reset at midnight US Pacific time."""
+    pacific = ZoneInfo("America/Los_Angeles")
+    local = (at or datetime.now(UTC)).astimezone(pacific)
+    midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return (midnight - local).total_seconds()
+
+
+def gemini_retry_after(exc: Exception) -> float | None:
+    """When Gemini says it will answer again: its RetryInfo delay, or the daily reset."""
+    if getattr(exc, "code", None) != 429:
+        return None
+    details = getattr(exc, "details", None) or {}
+    err = details.get("error", details) if isinstance(details, dict) else {}
+    text = f"{err.get('message', '')} {exc}".lower().replace(" ", "")
+    if "perday" in text:
+        return seconds_until_pacific_midnight()
+    for d in err.get("details", []) or []:
+        if isinstance(d, dict) and str(d.get("@type", "")).endswith("RetryInfo"):
+            m = re.fullmatch(r"([\d.]+)s", str(d.get("retryDelay", "")))
+            if m:
+                return float(m.group(1))
+    return None
+
+
 def is_daily_quota(exc: Exception) -> bool:
     """A per-day quota will not recover within the retry window, so retrying only wastes time."""
     return (
@@ -181,11 +212,15 @@ class GeminiChat(_LazyClient):
                 ),
                 is_retryable,
                 give_up=is_daily_quota,
+                retry_after_of=gemini_retry_after,
             )
         except errors.APIError as exc:
             if exc.code == 404:
                 # Retired or unknown model: unavailable, so a fallback chain moves on.
-                raise LLMUnavailable(f"model {self.model} is not available: {exc}") from exc
+                raise LLMUnavailable(
+                    f"model {self.model} is not available: {exc}",
+                    retry_after=RETIRED_MODEL_COOLDOWN_S,
+                ) from exc
             raise
         candidate = resp.candidates[0] if resp.candidates else None
         parts = (candidate.content.parts or []) if candidate and candidate.content else []

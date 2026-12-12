@@ -36,6 +36,8 @@ def build_chat(
     With fallback=None (benchmarks) the extra Gemini models are left out too, so the eval
     measures exactly one model.
     """
+    if provider is None and fallback is _UNSET and settings.model_chain_list:
+        return _build_from_chain(settings)
     primary = provider or settings.chat_provider
     backup = settings.fallback_provider if fallback is _UNSET else fallback
     members: list[LLMClient] = [_single(settings, primary)]
@@ -62,3 +64,42 @@ def build_chat(
     if len(members) == 2:
         return FailoverChat(*members, cooldown_s=settings.failover_cooldown_s)
     return FallbackChain(members, cooldown_s=settings.failover_cooldown_s)
+
+
+def _cooldown_store(settings: Settings):
+    if not settings.shared_cooldowns:
+        return None
+    from cra.ops.store import CooldownStore
+
+    return CooldownStore(settings.data_dir / "ops.db")
+
+
+def _build_from_chain(settings: Settings) -> LLMClient:
+    members: list[LLMClient] = []
+    labels: list[str] = []
+    for prov, model in settings.model_chain_list:
+        if prov not in ("gemini", "openai_compat"):
+            log.warning("model_chain_unknown_provider", entry=f"{prov}:{model}")
+            continue
+        label = f"{prov}:{model}"
+        if label in labels:
+            continue
+        if not _has_key(settings, prov):  # type: ignore[arg-type]
+            log.info("model_chain_skipped", entry=label, reason="no API key set")
+            continue
+        members.append(
+            GeminiChat(settings, model=model)
+            if prov == "gemini"
+            else OpenAICompatChat(settings, model=model)
+        )
+        labels.append(label)
+    if not members:
+        raise RuntimeError("MODEL_CHAIN has no usable model (check the API keys)")
+    if len(members) == 1:
+        return members[0]
+    return FallbackChain(
+        members,
+        cooldown_s=settings.failover_cooldown_s,
+        labels=labels,
+        store=_cooldown_store(settings),
+    )
