@@ -75,3 +75,51 @@ def test_due_when_requested(tmp_path):
 def test_not_due_with_fresh_valid_results(tmp_path):
     due, out = _due(tmp_path, {"dense_fallbacks": 0}, age_days=1)
     assert not due and "not due" in out
+
+
+def _examples_due(tmp_path, examples=None, age_days=0):
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    if examples is not None:
+        f = data / "examples.json"
+        f.write_text(json.dumps(examples))
+        old = time.time() - age_days * 86400
+        os.utime(f, (old, old))
+    out = subprocess.run(
+        ["bash", str(SCRIPT), "--check-examples-due", str(data), str(ROOT / "docker-compose.yml")],
+        capture_output=True,
+        text=True,
+    )
+    return out.returncode == 0, out.stdout
+
+
+def _ex(model="gemini:gemini-4-hydrogen", cites=2):
+    return {"question": "q", "model": model, "citations": [{}] * cites}
+
+
+def test_examples_due_when_missing(tmp_path):
+    assert _examples_due(tmp_path)[0]
+
+
+def test_examples_due_when_built_by_a_fallback_model(tmp_path):
+    assert _examples_due(tmp_path, [_ex()] * 4 + [_ex("gemini:gemini-3.5-flash-lite")])[0]
+
+
+def test_examples_due_when_one_has_no_citations(tmp_path):
+    assert _examples_due(tmp_path, [_ex()] * 4 + [_ex(cites=0)])[0]
+
+
+def test_examples_due_when_fewer_than_five(tmp_path):
+    assert _examples_due(tmp_path, [_ex()] * 3)[0]
+
+
+def test_examples_not_due_when_top_models_answered_with_citations(tmp_path):
+    good = [_ex(), _ex("gemini:gemini-3.8-flash")] + [_ex()] * 3
+    due, out = _examples_due(tmp_path, good, age_days=2)
+    assert not due and "not due" in out
+
+
+def test_service_builds_examples_before_the_eval():
+    raw = (ROOT / "deploy/systemd/cra-eval.service").read_text()
+    # examples first: they need the top model's small daily quota while it is fresh
+    assert raw.index("--examples-if-due") < raw.index("--if-due\n")

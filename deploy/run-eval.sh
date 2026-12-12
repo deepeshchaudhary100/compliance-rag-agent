@@ -6,7 +6,8 @@
 # Scored questions go to a checkpoint: a rerun after a crash resumes, and the
 # checkpoint is removed once the results are written.
 #
-# cra-eval.timer runs `run-eval.sh --if-due` every day just after the Gemini quota reset.
+# cra-eval.timer runs `run-eval.sh --examples-if-due` then `run-eval.sh --if-due` every
+# day just after the Gemini quota reset (examples first: they need the top model).
 # An eval is due when there are no results, the last ones fell back to BM25 (embedding
 # quota), they are older than 7 days, or data/eval/run-requested exists. Otherwise it
 # does nothing, so the daily quota stays for users.
@@ -37,6 +38,31 @@ sys.exit(1)
 PY
 }
 
+# Exit 0 when the public example answers ($1/examples.json) should be rebuilt: missing,
+# fewer than 5, one without citations, one written by a model outside the first four
+# (strong) models of MODEL_CHAIN in compose file $2, or older than 30 days.
+check_examples_due() {
+  python3 - "$1/examples.json" "$2" <<'PY'
+import json, os, re, sys, time
+path, compose = sys.argv[1], sys.argv[2]
+if not os.path.exists(path):
+    print("examples due: none yet"); sys.exit(0)
+chain = re.search(r"\$\{MODEL_CHAIN:-([^}]+)\}", open(compose).read()).group(1).split(",")
+top = {e.replace("groq:", "openai_compat:", 1) for e in chain[:4]}
+ex = json.load(open(path))
+if len(ex) < 5:
+    print(f"examples due: only {len(ex)}"); sys.exit(0)
+if any(not e.get("citations") for e in ex):
+    print("examples due: one has no citations"); sys.exit(0)
+weak = sorted({e.get("model") or "?" for e in ex} - top)
+if weak:
+    print(f"examples due: written by {', '.join(weak)}"); sys.exit(0)
+if (time.time() - os.path.getmtime(path)) / 86400 > 30:
+    print("examples due: older than 30 days"); sys.exit(0)
+print("examples not due"); sys.exit(1)
+PY
+}
+
 # Remove eval containers left behind by a killed run (they keep spending quota).
 cleanup() {
   local id
@@ -49,6 +75,15 @@ cleanup() {
 
 case ${1:-} in
   --check-due) check_due "$2"; exit ;;
+  --check-examples-due) check_examples_due "$2" "$3"; exit ;;
+  --examples-if-due)
+    check_examples_due /opt/cra/data /opt/cra/docker-compose.yml || exit 0
+    cd /opt/cra
+    exec 9>/run/cra-eval.lock
+    flock -n 9 || { echo "an eval is running; examples next time" >&2; exit 0; }
+    # A failure here must not stop the eval that runs after it.
+    docker compose run --rm -T app python scripts/build_examples.py </dev/null || true
+    exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
   --if-due) check_due "$EVAL_DIR" || exit 0 ;;
 esac
