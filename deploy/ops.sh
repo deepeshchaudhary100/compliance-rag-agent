@@ -197,6 +197,7 @@ PY
 
 SYNC_FILES="docker-compose.yml:$APP_DIR/docker-compose.yml Caddyfile:$APP_DIR/Caddyfile \
 deploy/ops.sh:/usr/local/bin/cra-ops deploy/vault-secrets.sh:/usr/local/bin/cra-vault-secrets \
+deploy/run-eval.sh:$APP_DIR/run-eval.sh \
 deploy/systemd/cra-update.service:/etc/systemd/system/cra-update.service \
 deploy/systemd/cra-update.timer:/etc/systemd/system/cra-update.timer \
 deploy/systemd/cra-health.service:/etc/systemd/system/cra-health.service \

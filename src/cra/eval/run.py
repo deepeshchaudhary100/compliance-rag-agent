@@ -128,39 +128,74 @@ def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) ->
     }
 
 
-def eval_answers(agent: Agent, judge, golden: list[dict], mode: str = "") -> dict:
+def _score_one(agent: Agent, judge, row: dict) -> dict:
+    """Ask one golden question and score it. skipped: the judge could not score it."""
+    started = time.perf_counter()
+    answer = agent.run(row["question"])
+    rec = {"lat": (time.perf_counter() - started) * 1000, "skipped": False}
+    rec["dont_know"] = answer.text.strip() == DONT_KNOW
+    if not row["answerable"] or rec["dont_know"]:
+        return rec
+    expected = _expected(row)
+    rec["cite"] = (
+        statistics.fmean(
+            1.0
+            if _key(c.source_id, c.control_id) in expected or _key(c.source_id, None) in expected
+            else 0.0
+            for c in answer.citations
+        )
+        if answer.citations
+        else 0.0
+    )
+    try:
+        rec["faith"] = faithfulness(answer, judge)
+    except LLMUnavailable as exc:
+        # The judge is out of quota: keep the run, report how many went unscored.
+        rec["skipped"] = True
+        print(f"judge unavailable, faithfulness not scored: {str(exc)[:120]}")
+    return rec
+
+
+def _load_checkpoint(path: Path | None) -> dict[str, dict]:
+    if not path or not path.exists():
+        return {}
+    done = {}
+    for line in path.read_text().splitlines():
+        if line.strip():
+            item = json.loads(line)
+            done[item["key"]] = item["rec"]
+    return done
+
+
+def eval_answers(
+    agent: Agent, judge, golden: list[dict], mode: str = "", checkpoint: Path | None = None
+) -> dict:
+    """checkpoint: a JSONL file of scored questions; a rerun skips them (resume after a crash)."""
+    mode = mode or agent.retrieval_mode
+    done = _load_checkpoint(checkpoint)
     faith, cite_acc, dont_know_ok, answered, lat = [], [], [], [], []
     judge_skipped = 0
     for row in golden:
-        started = time.perf_counter()
-        answer = agent.run(row["question"])
-        lat.append((time.perf_counter() - started) * 1000)
-        said_dont_know = answer.text.strip() == DONT_KNOW
+        key = f"{mode}\t{row['question']}"
+        rec = done.get(key)
+        if rec is None:
+            rec = _score_one(agent, judge, row)
+            if checkpoint and not rec["skipped"]:
+                with checkpoint.open("a") as f:
+                    f.write(json.dumps({"key": key, "rec": rec}) + "\n")
+        lat.append(rec["lat"])
         if not row["answerable"]:
-            dont_know_ok.append(1.0 if said_dont_know else 0.0)
+            dont_know_ok.append(1.0 if rec["dont_know"] else 0.0)
             continue
-        answered.append(0.0 if said_dont_know else 1.0)
-        if said_dont_know:
+        answered.append(0.0 if rec["dont_know"] else 1.0)
+        if rec["dont_know"]:
             continue
-        expected = _expected(row)
-        cite_acc.append(
-            statistics.fmean(
-                1.0
-                if _key(c.source_id, c.control_id) in expected
-                or _key(c.source_id, None) in expected
-                else 0.0
-                for c in answer.citations
-            )
-            if answer.citations
-            else 0.0
-        )
-        try:
-            faith.append(faithfulness(answer, judge))
-        except LLMUnavailable as exc:
-            # The judge is out of quota: keep the run, report how many went unscored.
+        cite_acc.append(rec["cite"])
+        if rec["skipped"]:
             judge_skipped += 1
-            print(f"judge unavailable, faithfulness not scored: {str(exc)[:120]}")
-    NUMERIC.setdefault("answers", {})[mode or agent.retrieval_mode] = {
+        else:
+            faith.append(rec["faith"])
+    NUMERIC.setdefault("answers", {})[mode] = {
         "answered": _mean(answered),
         "faithfulness": _mean(faith),
         "citation_accuracy": _mean(cite_acc),
@@ -211,7 +246,9 @@ def _table(rows: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def eval_llms(settings, chat_provider: str | None, judge_provider: str):
+def eval_llms(
+    settings, chat_provider: str | None, judge_provider: str, judge_model: str | None = None
+):
     """Answer model and judge for a live run.
 
     With --chat-provider the answers come from that provider alone (no failover), so a
@@ -221,7 +258,19 @@ def eval_llms(settings, chat_provider: str | None, judge_provider: str):
     from cra.llm.providers import build_chat
 
     llm = build_chat(settings, chat_provider, None) if chat_provider else build_chat(settings)
-    judge = build_chat(settings, judge_provider, None)
+    if judge_model:
+        # A judge on its own quota (e.g. Gemma: no tools needed, 14.4K requests/day), so
+        # scoring does not compete with the answer model for the same per-minute limit.
+        from cra.llm.gemini import GeminiChat
+        from cra.llm.openai_compat import OpenAICompatChat
+
+        judge = (
+            GeminiChat(settings, model=judge_model)
+            if judge_provider == "gemini"
+            else OpenAICompatChat(settings, model=judge_model)
+        )
+    else:
+        judge = build_chat(settings, judge_provider, None)
     return llm, judge
 
 
@@ -238,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
         help="benchmark one answer provider (default: the configured primary with failover)",
     )
     ap.add_argument("--judge-provider", choices=["gemini", "openai_compat"], default="gemini")
+    ap.add_argument("--judge-model", help="judge model, e.g. gemma-4-31b-it (default: provider's)")
+    ap.add_argument("--checkpoint", help="JSONL of scored questions; a rerun resumes from it")
     args = ap.parse_args(argv)
     modes = args.modes.split(",")
     golden, injections = _load("eval/golden.jsonl"), _load("eval/injection.jsonl")
@@ -256,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         reranker = FlashrankReranker(
             model=settings.rerank_model, cache_dir=str(settings.models_dir)
         )
-        llm, judge = eval_llms(settings, args.chat_provider, args.judge_provider)
+        llm, judge = eval_llms(settings, args.chat_provider, args.judge_provider, args.judge_model)
         from cra.ops.store import MeteredLLM, UsageLedger
 
         # Eval calls spend the same free quota, so they show on /admin/usage too.
@@ -268,10 +319,11 @@ def main(argv: list[str] | None = None) -> int:
         answer_label = args.chat_provider or f"{settings.chat_provider} (+failover)"
     retriever = HybridRetriever(store, reranker)
 
+    judge_label = args.judge_model or args.judge_provider
     sections = [
         f"# Eval results\n\nRun: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
         f"{' (offline fakes, not a quality measure)' if args.offline else ''}"
-        f"{'' if args.offline else f'. Answers: {answer_label}, judge: {args.judge_provider}'}. "
+        f"{'' if args.offline else f'. Answers: {answer_label}, judge: {judge_label}'}. "
         f"{sum(r['answerable'] for r in golden)} answerable + "
         f"{sum(not r['answerable'] for r in golden)} unanswerable questions, k={K}.\n"
     ]
@@ -281,7 +333,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not args.retrieval_only:
         answers = {
-            m: eval_answers(Agent(llm, retriever, retrieval_mode=m), judge, golden) for m in modes
+            m: eval_answers(
+                Agent(llm, retriever, retrieval_mode=m),
+                judge,
+                golden,
+                checkpoint=Path(args.checkpoint) if args.checkpoint else None,
+            )
+            for m in modes
         }
         sections.append("## Answers\n\n" + _table(answers))
         sections.append(
@@ -303,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
             "run": datetime.now(UTC).isoformat(timespec="seconds"),
             "offline": bool(args.offline),
             "answers_model": None if args.offline else answer_label,
-            "judge": None if args.offline else args.judge_provider,
+            "judge": None if args.offline else judge_label,
             "k": K,
         }
         Path(args.json_out).write_text(json.dumps({**meta, **NUMERIC}, indent=2) + "\n")

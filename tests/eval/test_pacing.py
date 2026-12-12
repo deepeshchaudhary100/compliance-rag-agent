@@ -72,3 +72,58 @@ def test_a_judge_outage_skips_the_score_instead_of_ending_the_run():
     row = eval_answers(OneAnswerAgent(), DownJudge(), golden)
     assert row["faithfulness"] == "n/a"
     assert row["judge skipped"] == "1"
+
+
+class CountingAgent(OneAnswerAgent):
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, question):
+        self.calls += 1
+        return super().run(question)
+
+
+class OkJudge:
+    def generate(self, messages, tools):
+        return LLMResponse(text='{"supported": [true]}', tool_calls=[], usage={})
+
+
+def test_checkpoint_resumes_without_asking_again(tmp_path):
+    golden = [
+        {
+            "question": f"q{i}",
+            "answerable": True,
+            "expected_source": "s",
+            "expected_controls": ["AC-6"],
+        }
+        for i in range(3)
+    ]
+    ckpt = tmp_path / "ckpt.jsonl"
+    first = CountingAgent()
+    row1 = eval_answers(first, OkJudge(), golden, checkpoint=ckpt)
+    again = CountingAgent()
+    row2 = eval_answers(again, OkJudge(), golden, checkpoint=ckpt)
+    assert first.calls == 3
+    assert again.calls == 0  # every question came from the checkpoint
+    assert row1 == {**row2, "agent p50": row1["agent p50"], "agent p95": row1["agent p95"]}
+
+
+def test_unscored_answer_is_not_checkpointed_so_a_resume_scores_it(tmp_path):
+    golden = [
+        {"question": "q", "answerable": True, "expected_source": "s", "expected_controls": ["AC-6"]}
+    ]
+    ckpt = tmp_path / "ckpt.jsonl"
+    eval_answers(OneAnswerAgent(), DownJudge(), golden, checkpoint=ckpt)
+    again = CountingAgent()
+    row = eval_answers(again, OkJudge(), golden, checkpoint=ckpt)
+    assert again.calls == 1
+    assert row["faithfulness"] == "100%"
+
+
+def test_judge_model_picks_a_separate_model():
+    from cra.config import Settings
+    from cra.eval.run import eval_llms
+
+    s = Settings(_env_file=None, gemini_api_key="k", openai_compat_api_key="k")
+    _, judge = eval_llms(s, None, "gemini", judge_model="gemma-4-31b-it")
+    assert judge.model == "gemma-4-31b-it"
