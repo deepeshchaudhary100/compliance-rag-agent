@@ -61,3 +61,17 @@ def test_same_query_is_embedded_once(store):
     store.dense_search("boundary traffic", 3)
     store.dense_search("boundary traffic", 3)
     assert calls.count("query") == 1
+
+
+def test_fallbacks_are_counted_so_an_eval_can_say_so(store):
+    from cra.llm.base import LLMUnavailable
+
+    def down(texts, task):
+        raise LLMUnavailable("429")
+
+    r = HybridRetriever(store)
+    r.search("boundary traffic", k=3, mode="hybrid")
+    assert r.dense_fallbacks == 0
+    store.embedder.embed = down
+    r.search("remote access", k=3, mode="hybrid")
+    assert r.dense_fallbacks == 1
