@@ -152,7 +152,7 @@ sync_cert() {
   stage=$STAGE
   # Caddy keeps the certificate in its data volume; read it through the container.
   pem=$("$DOCKER" compose -f "$APP_DIR/docker-compose.yml" exec -T caddy sh -c \
-    "f=\$(find /data/caddy/certificates -name '$d.crt' | head -1); [ -n \"\$f\" ] && cat \"\$f\" && cat \"\${f%.crt}.key\"") \
+    "f=\$(find /data/caddy/certificates -name '$d.crt' | head -1); [ -n \"\$f\" ] && cat \"\$f\" && cat \"\${f%.crt}.key\"" </dev/null) \
     || { log "no certificate for $d in Caddy yet"; return 0; }
   printf '%s\n' "$pem" > "$stage/all.pem"
   local sum
@@ -232,7 +232,7 @@ sync_config() {
 reload_caddy() {
   [[ -f $STATE/caddy-changed ]] || return 0
   local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml")
-  if "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; then
+  if "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null; then
     log "Caddy reloaded with the new Caddyfile"
   else
     log "new Caddyfile failed to load; restoring the previous one"
