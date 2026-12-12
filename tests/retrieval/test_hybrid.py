@@ -39,3 +39,25 @@ def test_reranker_reorders(store):
     plain = [h.chunk.id for h in r.search("remote access", k=20, mode="hybrid")]
     reranked = [h.chunk.id for h in r.search("remote access", k=20, mode="hybrid_rerank")]
     assert reranked == plain[::-1]
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "hybrid_rerank", "dense"])
+def test_embedding_outage_falls_back_to_keyword_search(store, mode):
+    """Out of embedding quota: answer from BM25 instead of hanging or failing the chat."""
+    from cra.llm.base import LLMUnavailable
+
+    def down(texts, task):
+        raise LLMUnavailable("429 embedding quota")
+
+    store.embedder.embed = down
+    hits = HybridRetriever(store).search("requirement SC-7", k=3, mode=mode)
+    assert "nist-800-53r5:SC-7:0" in [h.chunk.id for h in hits]
+
+
+def test_same_query_is_embedded_once(store):
+    calls = []
+    original = store.embedder.embed
+    store.embedder.embed = lambda texts, task: calls.append(task) or original(texts, task)
+    store.dense_search("boundary traffic", 3)
+    store.dense_search("boundary traffic", 3)
+    assert calls.count("query") == 1
