@@ -158,6 +158,14 @@ class OpenAICompatChat:
                     f"model {self.model} is not available: {exc.response.text[:300]}",
                     retry_after=RETIRED_MODEL_COOLDOWN_S,
                 ) from exc
+            if exc.response.status_code in (400, 413):
+                # This request on this model (context too long, bad JSON, bigger than the
+                # per-minute token limit): the next model answers; retry_after 0 benches none.
+                raise LLMUnavailable(
+                    f"{self.model} refused the request ({exc.response.status_code}): "
+                    f"{exc.response.text[:300]}",
+                    retry_after=0,
+                ) from exc
             raise
 
         msg = data["choices"][0]["message"]
