@@ -132,3 +132,9 @@ def test_committed_threshold_files_parse():
     for name in ("thresholds.json", "thresholds-offline.json"):
         data = json.loads(Path("eval", name).read_text())
         assert data and all(isinstance(v, int | float) for v in data.values())
+
+
+def test_gate_refuses_results_where_dense_search_fell_back():
+    results = {"retrieval": {"hybrid_rerank": {"recall_at_5": 0.9}}, "dense_fallbacks": 4}
+    failures = check(results, {"retrieval.hybrid_rerank.recall_at_5": 0.5})
+    assert any("dense search fell back" in f for f in failures)

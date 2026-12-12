@@ -26,6 +26,11 @@ def _lookup(results: dict, dotted: str) -> float | None:
 
 def check(results: dict, thresholds: dict[str, float]) -> list[str]:
     failures = []
+    if results.get("dense_fallbacks"):
+        failures.append(
+            f"dense search fell back to BM25 {results['dense_fallbacks']} times "
+            "(embedding quota): not a valid baseline, rerun"
+        )
     for name, minimum in thresholds.items():
         value = _lookup(results, name)
         if value is None:

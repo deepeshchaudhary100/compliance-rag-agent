@@ -352,6 +352,15 @@ def main(argv: list[str] | None = None) -> int:
                 }
             )
         )
+    if retriever.dense_fallbacks:
+        # Embedding was out of quota for some searches: those used keywords only, so this
+        # is not a valid hybrid baseline. Say so at the top; the CI gate refuses it.
+        sections.insert(
+            1,
+            f"> **Warning:** dense search was unavailable for {retriever.dense_fallbacks} "
+            "searches (embedding quota); they fell back to BM25 only. Not a valid baseline: "
+            "rerun when the embedding quota is available.",
+        )
     report = "\n\n".join(sections) + "\n"
     print(report)
     if args.out:
@@ -363,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
             "answers_model": None if args.offline else answer_label,
             "judge": None if args.offline else judge_label,
             "k": K,
+            "dense_fallbacks": retriever.dense_fallbacks,
         }
         Path(args.json_out).write_text(json.dumps({**meta, **NUMERIC}, indent=2) + "\n")
     tmp.cleanup()

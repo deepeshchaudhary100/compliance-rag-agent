@@ -50,11 +50,14 @@ class HybridRetriever:
     def __init__(self, store: IndexStore, reranker: Reranker | None = None):
         self.store = store
         self.reranker = reranker
+        # Searches answered by BM25 alone because embedding failed (an eval reports this).
+        self.dense_fallbacks = 0
 
     def search(self, query: str, k: int = 5, mode: Mode = "hybrid_rerank") -> list[Hit]:
         try:
             dense = self.store.dense_search(query, POOL)
         except Exception as exc:  # embedding quota or outage: keyword search still answers
+            self.dense_fallbacks += 1
             log.warning("dense_search_unavailable", fallback="bm25", error=str(exc)[:200])
             dense, mode = [], ("hybrid" if mode == "dense" else mode)
         if mode == "dense":
