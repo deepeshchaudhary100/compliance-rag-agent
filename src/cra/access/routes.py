@@ -58,6 +58,10 @@ EXPIRED_LINK_HTML = (
 )
 
 
+def _provider_name(provider: str) -> str:
+    return {"google": "Google", "github": "GitHub"}.get(provider, provider)
+
+
 class AdminSignInRequired(Exception):
     """Admin page opened without the owner's sign-in; answered with a sign-in page."""
 
@@ -168,8 +172,9 @@ def install(
         reject = f"{base}/admin/decide?token={make_token(secret, rid, 'reject')}"
         mailer.send(
             settings.owner_email,
-            f"Access request from {user.name} <{user.email}>",
-            f"{user.name} <{user.email}> (signed in with {user.provider}) asks for access.\n\n"
+            f"Access request from {user.name} <{user.email}> via {_provider_name(user.provider)}",
+            f"{user.name} <{user.email}> (signed in with {_provider_name(user.provider)}) "
+            "asks for access.\n\n"
             f"Company: {body.company}\nRole: {body.role}\nPurpose: {body.purpose}\n\n"
             f"Approve: {approve}\n\nReject: {reject}\n\n"
             f"Both links open a confirm page and expire in 48 hours.\n"
@@ -266,7 +271,7 @@ def install(
         links = "".join(
             f"<p><a class='button' href='/auth/{esc(p)}/login?accept="
             f"{esc(settings.terms_version)}&amp;next={esc(path)}'>Sign in with "
-            f"{esc(p.capitalize() if p != 'github' else 'GitHub')}</a></p>"
+            f"{esc(_provider_name(p))}</a></p>"
             for p in oauth.providers
         )
         body = (
@@ -398,6 +403,7 @@ def install(
         esc = html.escape
         body = (
             f"<p><strong>{esc(user.name)}</strong> &lt;{esc(user.email)}&gt;<br>"
+            f"Signed in with {esc(_provider_name(user.provider))}<br>"
             f"{esc(req.company)} · {esc(req.role)}</p><blockquote>{esc(req.purpose)}"
             f"</blockquote><form method='post' action='/admin/decide'>"
             f"<input type='hidden' name='token' value='{esc(token)}'>"
@@ -429,7 +435,8 @@ def install(
         for r in access.pending_requests():
             u = users.get(r.user_id)
             rows.append(
-                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · {esc(u.provider)}</small></td>"
+                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · "
+                f"{esc(_provider_name(u.provider))}</small></td>"
                 f"<td>{esc(r.company)}<br><small>{esc(r.role)}</small></td>"
                 f"<td>{esc(r.purpose)}</td><td>{esc(r.created_at)}</td><td>"
                 f"<form method='post' action='/admin/requests/{r.id}'>"
@@ -449,7 +456,8 @@ def install(
             limit = "" if u.daily_limit is None else str(u.daily_limit)
             toggle = "revoke" if u.status == "approved" else "approve"
             urows.append(
-                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · {esc(u.provider)}</small></td>"
+                f"<tr><td>{esc(u.name)}<br><small>{esc(u.email)} · "
+                f"{esc(_provider_name(u.provider))}</small></td>"
                 f"<td>{esc(u.status)}</td><td>{access.used_today(u.id, day)}</td><td>"
                 f"<form method='post' action='/admin/users/{u.id}' class='inline'>"
                 f"<input name='daily_limit' value='{limit}' size='4' placeholder='∞'>"

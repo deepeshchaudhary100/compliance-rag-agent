@@ -193,7 +193,8 @@ def test_request_emails_owner_with_decision_links(env):
     assert c.get("/api/me").json()["user"]["status"] == "pending"
     to, subject, body = mail.sent[0]
     assert to == OWNER
-    assert "asha@example.com" in subject
+    assert "asha@example.com" in subject and "via Google" in subject
+    assert "signed in with Google" in body
     assert len(links(body)) == 2
     assert "<b>Acme</b>" in body  # plain-text email: shown as typed, never as HTML
 
@@ -221,6 +222,7 @@ def test_decision_link_confirm_then_approve_once(env):
         approve, reject = reject, approve
     page = c.get(approve)  # GET only shows a confirm page (mail scanners prefetch links)
     assert page.status_code == 200 and "<form" in page.text
+    assert "Signed in with Google" in page.text
     assert c.get("/api/me").json()["user"]["status"] == "pending"
     token = approve.split("token=")[1]
     done = c.post("/admin/decide", data={"token": token})
