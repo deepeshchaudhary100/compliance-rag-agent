@@ -62,3 +62,15 @@ Restore drills are worth doing once: a backup that has never been restored is a 
 
 Sessions last up to 3 hours; create a new one when it expires. If you are ever locked
 out, the Console's instance console connection still works.
+
+## Load balancer + WAF (enable_lb = true)
+
+1. On the VM, `cra-ops sync-cert` imports Caddy's certificate as OCI certificate
+   `cra-tls` (the `cra-cert.timer` keeps it renewed).
+2. Set `enable_lb = true` and `tls_certificate_ocid` to that certificate, apply.
+   Output `lb_public_ip` is the address to point `rag.vexibit.com` at.
+3. WAF: per-IP rate limit and scanner-path block are enforced; the Recommended
+   protection rules run in log-only mode first. Switch their action to `block-403`
+   after a week of clean logs.
+4. After the DNS change, restrict the VM's ports 80/443 to the subnet (`10.0.0.0/24`)
+   so all traffic goes through the WAF. Roll back by pointing DNS at the VM again.

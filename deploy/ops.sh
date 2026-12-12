@@ -5,6 +5,11 @@
 #   cra-ops backup            consistent copies of the SQLite databases and the embedding
 #                             cache -> one .tar.gz in Object Storage (daily/<UTC time>.tar.gz)
 #   cra-ops list-backups      object names in the backup bucket
+#   cra-ops sync-cert         copy Caddy's certificate for $DOMAIN into OCI Certificates
+#                             (certificate "cra-tls"), used by the load balancer listener
+#   cra-ops sync-config       fetch compose file, Caddyfile, helper scripts and cra-* units
+#                             from main; changed ones are installed (pull-based config)
+#   cra-ops reload-caddy      reload Caddy if the Caddyfile changed; roll back if it fails
 #   cra-ops restore <object>  download one backup and put its files back in data/
 #                             (stop the app first: docker compose stop app)
 #
@@ -20,6 +25,10 @@ DATA=$APP_DIR/data
 WORK_DIR=${WORK_DIR:-/var/tmp/cra-ops}
 OCI=${OCI:-oci}
 CURL=${CURL:-curl}
+DOCKER=${DOCKER:-docker}
+REPO_RAW=${REPO_RAW:-https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main}
+STATE=${STATE:-/var/lib/cra-ops}
+CERT_NAME=${CERT_NAME:-cra-tls}
 DBS="app.db docs.db ops.db"
 EXTRAS="index/embed_cache.jsonl examples.json"
 
@@ -131,10 +140,117 @@ restore() {
   log "restored $object into $DATA; now run: cd $APP_DIR && docker compose up -d --force-recreate app"
 }
 
+
+domain() { sed -n 's/^DOMAIN=//p' "$APP_DIR/.env" 2>/dev/null | tail -1 | tr -d '"'"'"' '; }
+
+sync_cert() {
+  local d pem stage id
+  d=$(domain)
+  [[ -n $d ]] || { log "no DOMAIN in .env: nothing to sync"; return 0; }
+  mkdir -p "$STATE" "$WORK_DIR"
+  STAGE=$(mktemp -d "$WORK_DIR/cert.XXXXXX")
+  stage=$STAGE
+  # Caddy keeps the certificate in its data volume; read it through the container.
+  pem=$("$DOCKER" compose -f "$APP_DIR/docker-compose.yml" exec -T caddy sh -c \
+    "f=\$(find /data/caddy/certificates -name '$d.crt' | head -1); [ -n \"\$f\" ] && cat \"\$f\" && cat \"\${f%.crt}.key\"") \
+    || { log "no certificate for $d in Caddy yet"; return 0; }
+  printf '%s\n' "$pem" > "$stage/all.pem"
+  local sum
+  sum=$(sha256sum "$stage/all.pem" | cut -d' ' -f1)
+  if [[ -f $STATE/cert.sha256 && $(cat "$STATE/cert.sha256") == "$sum" ]]; then
+    log "certificate unchanged"
+    return 0
+  fi
+  # Split into leaf, chain and key (Caddy's .crt holds the leaf first, then the chain).
+  python3 - "$stage/all.pem" "$stage/body.json" "$COMPARTMENT_ID" "$CERT_NAME" <<'PY'
+import json, re, sys
+text = open(sys.argv[1]).read()
+certs = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", text, re.S)
+key = re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", text, re.S)
+if not certs or not key:
+    sys.exit("certificate or key missing")
+json.dump({"certificatePem": certs[0] + "\n", "certChainPem": "\n".join(certs[1:]) + "\n",
+           "privateKeyPem": key.group(0) + "\n", "compartmentId": sys.argv[3],
+           "name": sys.argv[4]}, open(sys.argv[2], "w"))
+PY
+  chmod 600 "$stage/body.json"
+  id=$(oci_ certs-mgmt certificate list --compartment-id "$COMPARTMENT_ID" --name "$CERT_NAME" \
+    --lifecycle-state ACTIVE --query 'data.items[0].id' --raw-output 2>/dev/null || true)
+  if [[ -z $id || $id == null ]]; then
+    oci_ certs-mgmt certificate create-by-importing-config --from-json "file://$stage/body.json" \
+      > /dev/null
+    log "imported $d as OCI certificate $CERT_NAME"
+  else
+    python3 - "$stage/body.json" <<'PY'
+import json, sys
+p = sys.argv[1]; b = json.load(open(p))
+for k in ("compartmentId", "name"):
+    b.pop(k)
+json.dump(b, open(p, "w"))
+PY
+    oci_ certs-mgmt certificate update-certificate-by-importing-config-details \
+      --certificate-id "$id" --from-json "file://$stage/body.json" > /dev/null
+    log "updated OCI certificate $CERT_NAME with the renewed certificate"
+  fi
+  echo "$sum" > "$STATE/cert.sha256"
+}
+
+SYNC_FILES="docker-compose.yml:$APP_DIR/docker-compose.yml Caddyfile:$APP_DIR/Caddyfile \
+deploy/ops.sh:/usr/local/bin/cra-ops deploy/vault-secrets.sh:/usr/local/bin/cra-vault-secrets \
+deploy/systemd/cra-update.service:/etc/systemd/system/cra-update.service \
+deploy/systemd/cra-update.timer:/etc/systemd/system/cra-update.timer \
+deploy/systemd/cra-health.service:/etc/systemd/system/cra-health.service \
+deploy/systemd/cra-health.timer:/etc/systemd/system/cra-health.timer \
+deploy/systemd/cra-backup.service:/etc/systemd/system/cra-backup.service \
+deploy/systemd/cra-backup.timer:/etc/systemd/system/cra-backup.timer \
+deploy/systemd/cra-cert.service:/etc/systemd/system/cra-cert.service \
+deploy/systemd/cra-cert.timer:/etc/systemd/system/cra-cert.timer"
+
+sync_config() {
+  local pair src dst tmp units=0
+  mkdir -p "$WORK_DIR" "$STATE"
+  for pair in $SYNC_FILES; do
+    src=${pair%%:*}; dst=${pair#*:}
+    tmp=$(mktemp "$WORK_DIR/sync.XXXXXX")
+    if ! "$CURL" -fsSL --max-time 20 -o "$tmp" "$REPO_RAW/$src" || [[ ! -s $tmp ]]; then
+      rm -f "$tmp"; log "could not fetch $src; keeping the current file"; continue
+    fi
+    if [[ -f $dst ]] && cmp -s "$tmp" "$dst"; then rm -f "$tmp"; continue; fi
+    [[ -f $dst ]] && cp -p "$dst" "$dst.prev"
+    install -m "$([[ $dst == /usr/local/bin/* ]] && echo 755 || echo 644)" "$tmp" "$dst"
+    rm -f "$tmp"
+    log "updated $dst"
+    [[ $dst == /etc/systemd/system/* ]] && units=1
+    [[ $dst == "$APP_DIR/Caddyfile" ]] && touch "$STATE/caddy-changed"
+  done
+  if [[ $units == 1 ]]; then
+    systemctl daemon-reload
+    systemctl enable --now cra-cert.timer >/dev/null 2>&1 || true
+  fi
+}
+
+reload_caddy() {
+  [[ -f $STATE/caddy-changed ]] || return 0
+  local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml")
+  if "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; then
+    log "Caddy reloaded with the new Caddyfile"
+  else
+    log "new Caddyfile failed to load; restoring the previous one"
+    if [[ -f $APP_DIR/Caddyfile.prev ]]; then
+      cp "$APP_DIR/Caddyfile.prev" "$APP_DIR/Caddyfile"
+      "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
+    fi
+  fi
+  rm -f "$STATE/caddy-changed"
+}
+
 case ${1:-} in
   health) health ;;
   backup) backup ;;
   list-backups) list_backups ;;
   restore) restore "${2:-}" ;;
-  *) echo "usage: cra-ops health|backup|list-backups|restore <object>" >&2; exit 2 ;;
+  sync-cert) sync_cert ;;
+  sync-config) sync_config ;;
+  reload-caddy) reload_caddy ;;
+  *) echo "usage: cra-ops health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy" >&2; exit 2 ;;
 esac

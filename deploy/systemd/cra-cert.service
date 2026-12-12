@@ -1,0 +1,7 @@
+[Unit]
+Description=Copy the site TLS certificate from Caddy to OCI Certificates (for the load balancer)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cra-ops sync-cert

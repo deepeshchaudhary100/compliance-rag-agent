@@ -128,5 +128,8 @@ resource "oci_identity_policy" "vm_runtime" {
     "Allow dynamic-group ${var.dynamic_group} to use metrics in compartment id ${local.c} where target.metrics.namespace = 'cra_app'",
     "Allow dynamic-group ${var.dynamic_group} to read buckets in compartment id ${local.c} where target.bucket.name = '${var.backup_bucket}'",
     "Allow dynamic-group ${var.dynamic_group} to {OBJECT_CREATE, OBJECT_INSPECT, OBJECT_READ} in compartment id ${local.c} where target.bucket.name = '${var.backup_bucket}'",
+    # cra-ops sync-cert: import and renew only the site certificate "cra-tls".
+    "Allow dynamic-group ${var.dynamic_group} to inspect leaf-certificate-family in compartment id ${local.c}",
+    "Allow dynamic-group ${var.dynamic_group} to manage leaf-certificate-family in compartment id ${local.c} where target.leaf-certificate.name = 'cra-tls'",
   ]
 }
