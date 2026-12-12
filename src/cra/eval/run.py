@@ -21,7 +21,7 @@ from cra.corpus.chunk import chunk_document
 from cra.corpus.models import load_sources
 from cra.eval.metrics import detection_pr, faithfulness, mrr, recall_at_k
 from cra.index.store import IndexStore
-from cra.llm.base import LLMResponse, Message, ToolCall
+from cra.llm.base import LLMResponse, LLMUnavailable, Message, ToolCall
 from cra.llm.fakes import FakeEmbedder
 from cra.retrieval.hybrid import HybridRetriever
 
@@ -130,6 +130,7 @@ def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) ->
 
 def eval_answers(agent: Agent, judge, golden: list[dict], mode: str = "") -> dict:
     faith, cite_acc, dont_know_ok, answered, lat = [], [], [], [], []
+    judge_skipped = 0
     for row in golden:
         started = time.perf_counter()
         answer = agent.run(row["question"])
@@ -153,7 +154,12 @@ def eval_answers(agent: Agent, judge, golden: list[dict], mode: str = "") -> dic
             if answer.citations
             else 0.0
         )
-        faith.append(faithfulness(answer, judge))
+        try:
+            faith.append(faithfulness(answer, judge))
+        except LLMUnavailable as exc:
+            # The judge is out of quota: keep the run, report how many went unscored.
+            judge_skipped += 1
+            print(f"judge unavailable, faithfulness not scored: {str(exc)[:120]}")
     NUMERIC.setdefault("answers", {})[mode or agent.retrieval_mode] = {
         "answered": _mean(answered),
         "faithfulness": _mean(faith),
@@ -161,6 +167,7 @@ def eval_answers(agent: Agent, judge, golden: list[dict], mode: str = "") -> dic
         "refuses_unanswerable": _mean(dont_know_ok),
         "p50_ms": _q(lat, 0.5),
         "p95_ms": _q(lat, 0.95),
+        "judge_skipped": judge_skipped,
     }
     return {
         "answered": _pct(answered),
@@ -169,6 +176,7 @@ def eval_answers(agent: Agent, judge, golden: list[dict], mode: str = "") -> dic
         "refuses unanswerable": _pct(dont_know_ok),
         "agent p50": _p(lat, 0.5),
         "agent p95": _p(lat, 0.95),
+        "judge skipped": str(judge_skipped),
     }
 
 
@@ -253,7 +261,10 @@ def main(argv: list[str] | None = None) -> int:
 
         # Eval calls spend the same free quota, so they show on /admin/usage too.
         ledger = UsageLedger(settings.data_dir / "ops.db", prices=settings.model_price_map)
-        llm, judge = MeteredLLM(llm, ledger), MeteredLLM(judge, ledger)
+        # Batch run: wait out short rate limits instead of failing (users are not waiting).
+        from cra.eval.pacing import PatientLLM
+
+        llm, judge = PatientLLM(MeteredLLM(llm, ledger)), PatientLLM(MeteredLLM(judge, ledger))
         answer_label = args.chat_provider or f"{settings.chat_provider} (+failover)"
     retriever = HybridRetriever(store, reranker)
 

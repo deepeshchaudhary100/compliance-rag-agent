@@ -34,5 +34,6 @@ def call_with_retry[T](
             # the retry window: hand over to the next model at once.
             if attempt == attempts - 1 or give_up(exc) or (wait is not None and wait > 30):
                 raise LLMUnavailable(str(exc), retry_after=wait) from exc
-            sleep(base_delay * 2**attempt)
+            # Wait as long as the provider asked (its reset time), else back off 2 s, 4 s, ...
+            sleep(wait if wait is not None else base_delay * 2**attempt)
     raise AssertionError("unreachable")
