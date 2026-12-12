@@ -99,9 +99,17 @@ if (-not $session) {
 # --- connect -------------------------------------------------------------------------
 $ssh = (Get-Command ssh).Source
 $bastionHost = "$($session.id)@host.bastion.$Region.oci.oraclecloud.com"
-$proxy = "`"$ssh`" -i `"$Key`" -W %h:%p -p 22 $bastionHost"
+$proxy = "`"$ssh`" -i `"$Key`" -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $bastionHost"
 $sshArgs = @("-i", $Key, "-o", "ProxyCommand=$proxy", "-o", "ServerAliveInterval=30",
-  "$User@$($cfg.target_ip)")
+  "-o", "ConnectTimeout=20", "$User@$($cfg.target_ip)")
 if ($Command) { $sshArgs += $Command }
-& $ssh @sshArgs
-exit $LASTEXITCODE
+# A new session can take a little while after ACTIVE before it forwards; retry on
+# ssh's connection-failure code (255) only.
+for ($try = 1; $try -le 4; $try++) {
+  & $ssh @sshArgs
+  $code = $LASTEXITCODE
+  if ($code -ne 255) { exit $code }
+  Write-Host "Bastion not forwarding yet (attempt $try of 4); retrying in 15 seconds..."
+  Start-Sleep -Seconds 15
+}
+exit $code
