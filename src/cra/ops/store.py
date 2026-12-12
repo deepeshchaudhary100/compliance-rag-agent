@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 _SCHEMA = """
@@ -98,21 +98,23 @@ class UsageLedger:
 
     def record_trace(self, trace: list[dict], day: date) -> None:
         for step in trace:
-            if step.get("type") != "llm":
-                continue
-            usage = step.get("usage") or {}
-            self._db.q(
-                "INSERT INTO llm_usage (day, model, calls, input_tokens, output_tokens)"
-                " VALUES (?, ?, 1, ?, ?) ON CONFLICT (day, model) DO UPDATE SET"
-                " calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens,"
-                " output_tokens = output_tokens + excluded.output_tokens",
-                (
-                    day.isoformat(),
-                    str(step.get("model") or "unknown"),
-                    int(usage.get("input_tokens", 0)),
-                    int(usage.get("output_tokens", 0)),
-                ),
-            )
+            if step.get("type") == "llm":
+                self.record_call(step.get("model"), step.get("usage") or {}, day)
+
+    def record_call(self, model: str | None, usage: dict, day: date) -> None:
+        """One model call, free or paid; tokens are 0 when the provider reports none."""
+        self._db.q(
+            "INSERT INTO llm_usage (day, model, calls, input_tokens, output_tokens)"
+            " VALUES (?, ?, 1, ?, ?) ON CONFLICT (day, model) DO UPDATE SET"
+            " calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens,"
+            " output_tokens = output_tokens + excluded.output_tokens",
+            (
+                day.isoformat(),
+                str(model or "unknown"),
+                int(usage.get("input_tokens", 0)),
+                int(usage.get("output_tokens", 0)),
+            ),
+        )
 
     def outcome(self, outcome: str, day: date) -> None:
         self._db.q(
@@ -176,3 +178,24 @@ class UsageLedger:
             lines.append(f'cra_llm_tokens_total{{model="{m}",direction="input"}} {r["i"]}')
             lines.append(f'cra_llm_tokens_total{{model="{m}",direction="output"}} {r["o"]}')
         return "\n".join(lines) + "\n"
+
+
+class MeteredLLM:
+    """Wraps a chat client so every successful call lands in the ledger.
+
+    For callers outside /api/chat (example answers, eval answers and judge), whose calls
+    would otherwise not show on /admin/usage.
+    """
+
+    def __init__(self, inner, ledger: UsageLedger, today: Callable[[], date] | None = None):
+        self._inner = inner
+        self._ledger = ledger
+        self._today = today or (lambda: datetime.now(UTC).date())
+
+    def generate(self, messages, tools):
+        resp = self._inner.generate(messages, tools)
+        self._ledger.record_call(resp.model, resp.usage, self._today())
+        return resp
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)

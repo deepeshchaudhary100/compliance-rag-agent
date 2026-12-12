@@ -1,6 +1,7 @@
 """Sign-in, access requests, owner decisions, the admin page and per-user quotas."""
 
 import html
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -55,6 +56,13 @@ class AccessRequestBody(BaseModel):
 EXPIRED_LINK_HTML = (
     "<p>The request is still waiting. Decide it on the <a href='/admin'>admin page</a>.</p>"
 )
+
+
+class AdminSignInRequired(Exception):
+    """Admin page opened without the owner's sign-in; answered with a sign-in page."""
+
+
+_ADMIN_NEXT = re.compile(r"^/admin(/[a-z]+)*$")
 
 
 def check_origin(settings: Settings, request: Request) -> None:
@@ -205,12 +213,19 @@ def install(
     # --- sign-in ----------------------------------------------------------
 
     @app.get("/auth/{provider}/login")
-    async def auth_login(request: Request, provider: str, accept: str | None = None):
+    async def auth_login(
+        request: Request, provider: str, accept: str | None = None, next: str | None = None
+    ):
         if provider not in oauth.providers:
             raise HTTPException(404, "Unknown sign-in provider")
         if accept != settings.terms_version:
             raise HTTPException(400, "Accept the Terms and Privacy Policy to sign in.")
         request.session["consent"] = settings.terms_version
+        # Only same-site admin paths: never an open redirect.
+        if next and _ADMIN_NEXT.match(next):
+            request.session["next"] = next
+        else:
+            request.session.pop("next", None)
         if settings.public_url:
             redirect_uri = f"{settings.public_url.rstrip('/')}/auth/{provider}/callback"
         else:
@@ -237,8 +252,36 @@ def install(
             user.id, settings.terms_version, ip, request.headers.get("user-agent")
         )
         access.log(f"user:{user.id}", "sign_in", provider, ip)
+        next_path = request.session.get("next")
         request.session.clear()
         request.session["uid"] = user.id
+        if not (isinstance(next_path, str) and _ADMIN_NEXT.match(next_path)):
+            next_path = "/"
+        return RedirectResponse(next_path, 303)
+
+    @app.exception_handler(AdminSignInRequired)
+    async def admin_sign_in(request: Request, exc: AdminSignInRequired):
+        esc = html.escape
+        path = request.url.path if _ADMIN_NEXT.match(request.url.path) else "/admin"
+        links = "".join(
+            f"<p><a class='button' href='/auth/{esc(p)}/login?accept="
+            f"{esc(settings.terms_version)}&amp;next={esc(path)}'>Sign in with "
+            f"{esc(p.capitalize() if p != 'github' else 'GitHub')}</a></p>"
+            for p in oauth.providers
+        )
+        body = (
+            "<p>This page is for the site owner. Sign in with the owner account; "
+            "the admin password is asked after that.</p>"
+            f"{links}<p><small>Signing in means you accept the "
+            "<a href='/terms'>Terms</a> and <a href='/privacy'>Privacy Policy</a>."
+            "</small></p>"
+        )
+        return _page("Owner sign-in", body, 403)
+
+    @app.post("/admin/logout", include_in_schema=False)
+    def admin_logout(request: Request):
+        check_origin(settings, request)
+        request.session.clear()
         return RedirectResponse("/", 303)
 
     @app.post("/auth/logout")
@@ -420,6 +463,8 @@ def install(
             for e in access.recent_log(30)
         )
         body = (
+            "<form method='post' action='/admin/logout' class='inline'>"
+            "<button class='secondary'>Sign out</button></form> "
             "<p><a href='/admin/usage'>Model usage and costs →</a></p>"
             f"<h2>Pending requests</h2>{pending}"
             "<h2>Users</h2><table><thead><tr><th>User</th><th>Status</th><th>Used today</th>"

@@ -78,3 +78,30 @@ def test_prometheus_label_values_are_escaped(tmp_path):
     ledger = UsageLedger(tmp_path / "ops.db")
     ledger.record_trace([{"type": "llm", "model": 'x"\\y\n', "usage": {}}], date(2026, 12, 12))
     assert 'model="x\\"\\\\y\\n"' in ledger.prometheus()
+
+
+def test_metered_llm_records_every_call_including_free_models(tmp_path):
+    from cra.llm.base import LLMResponse, Message
+    from cra.ops.store import MeteredLLM
+
+    class Judge:
+        supports_tools = False
+
+        def generate(self, messages, tools):
+            return LLMResponse(
+                text="{}", usage={"input_tokens": 7, "output_tokens": 3}, model="groq:llama"
+            )
+
+    ledger = UsageLedger(tmp_path / "ops.db")
+    day = date(2026, 12, 12)
+    judge = MeteredLLM(Judge(), ledger, today=lambda: day)
+    judge.generate([Message("user", "x")], tools=[])
+    judge.generate([Message("user", "y")], tools=[])
+    assert judge.supports_tools is False  # attributes pass through
+    row = ledger.usage(day, days=1)[0]
+    assert (row["model"], row["calls"], row["input_tokens"], row["cost_usd"]) == (
+        "groq:llama",
+        2,
+        14,
+        None,
+    )

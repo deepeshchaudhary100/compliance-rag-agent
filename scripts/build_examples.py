@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cra.agent.factory import build_agent  # noqa: E402
 from cra.config import get_settings  # noqa: E402
+from cra.ops.store import UsageLedger  # noqa: E402
 
 QUESTIONS = [
     "What does NIST SP 800-53 AC-6 least privilege require?",
@@ -26,9 +27,14 @@ QUESTIONS = [
 def main() -> int:
     settings = get_settings()
     agent = build_agent(settings)
+    # Same ledger as /api/chat, so these calls show on /admin/usage too.
+    ledger = UsageLedger(settings.data_dir / "ops.db", prices=settings.model_price_map)
     out = []
     for q in QUESTIONS:
         answer = agent.run(q)
+        day = datetime.now(UTC).date()
+        ledger.record_trace(answer.trace, day)
+        ledger.outcome("examples", day)
         out.append(
             {
                 "question": q,
