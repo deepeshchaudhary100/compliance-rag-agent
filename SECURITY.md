@@ -32,3 +32,7 @@ Please open a private security advisory on this repository (Security → Advisor
 ## User documents
 
 Uploaded documents are scoped to the signed-in user in every SQL statement; the agent receives a searcher bound to that user, never a user id it could change. Their text is treated as untrusted (the agent is told so, and fabricated citations are stripped). Uploads are limited by type, size, count and length, parsed in-process with pypdf (no shell-outs), and the original file is not kept. Deletion removes text and vectors immediately.
+
+## API tokens
+
+Personal tokens (`cra_` + 32 random bytes) are stored as SHA-256 hashes, shown once, limited to 3 per user, and managed only from a browser session. A token resolves to its user on every request, so status, consent, daily limit and the audit log apply; revoking the user or the token stops it immediately. The MCP server is a client of the same API and holds no secrets other than the user's own token.

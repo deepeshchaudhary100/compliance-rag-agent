@@ -24,7 +24,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.2", "ruff>=0.5"]
+dev = ["pytest>=8.2", "ruff>=0.5", "mcp>=2.3"]
+# The MCP server runs on the user's computer, not in the server image.
+mcp = ["mcp>=2.3"]
+
+[project.scripts]
+cra-mcp = "cra.mcp.server:main"
 
 [build-system]
 requires = ["hatchling"]

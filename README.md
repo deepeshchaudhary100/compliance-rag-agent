@@ -44,6 +44,24 @@ Sign-in with Google or GitHub (verified emails only) after ticking the Terms and
 
 Approved users can upload up to 5 policies or runbooks (PDF, .txt, .md). The agent searches them next to the standards, so a question like "does my password policy meet PCI DSS 8.3.6?" is answered from both, with citations to each. Isolation is by construction: every row carries the owner's user id, every query filters on it, no route accepts a user id from the client, and the agent only ever gets a searcher already bound to the signed-in user. Tests check that another user cannot list, search, read or delete. See [ADR 0009](docs/adr/0009-tenant-documents.md).
 
+### Use it from Claude, Cline or Cursor (MCP)
+
+Create a personal API token on the website (API tokens → New token), then add the MCP server to your host. For Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "compliance-rag-agent": {
+      "command": "uvx",
+      "args": ["--from", "compliance-rag-agent[mcp] @ git+https://github.com/deepeshchaudhary100/compliance-rag-agent", "cra-mcp"],
+      "env": { "CRA_TOKEN": "cra_your_token_here" }
+    }
+  }
+}
+```
+
+Tools: `ask_compliance`, `audit_gcp_snapshot` (a JSON file on your computer, or empty for the demo) and `list_my_documents`. The server only calls the public API with your token, so your access, daily limit and audit log are the same as on the website. Scripts can call the API directly with `Authorization: Bearer cra_…`. See [ADR 0010](docs/adr/0010-api-tokens-and-mcp.md).
+
 ## Security and operations
 
 The details are in [`SECURITY.md`](SECURITY.md). In short:
@@ -82,6 +100,8 @@ With Docker: `mkdir -p data && sudo chown 10001:10001 data` (the container runs 
 | POST | `/api/access-request` | `{"company", "role", "purpose"}` | `{"status": "pending"}` |
 | POST | `/api/chat` | `{"question": str, "use_demo_snapshot": bool, "snapshot": object}` | answer, citations, `grounded`, findings, fixes, trace, `request_id`, `remaining` |
 | GET / POST | `/api/docs` | multipart `file` (PDF, .txt, .md) | your documents and limits / the new document |
+| GET / POST | `/api/tokens` | `{"name": str}` (browser session only) | your tokens / the new token, shown once |
+| DELETE | `/api/tokens/{id}` | | 204 |
 | DELETE | `/api/docs/{id}` | | 204, or 404 if it is not yours |
 | POST | `/api/audit` | multipart `file` (needs access) or form `use_demo_snapshot=true` (public) | findings and fixes |
 
