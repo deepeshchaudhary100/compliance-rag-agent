@@ -127,3 +127,35 @@ def test_judge_model_picks_a_separate_model():
     s = Settings(_env_file=None, gemini_api_key="k", openai_compat_api_key="k")
     _, judge = eval_llms(s, None, "gemini", judge_model="gemma-4-31b-it")
     assert judge.model == "gemma-4-31b-it"
+
+
+class FallbackRetriever:
+    """Counts dense fallbacks like HybridRetriever; `fail` makes the next search fall back."""
+
+    def __init__(self, fail):
+        self.dense_fallbacks = 0
+        self.fail = fail
+
+
+class RetrievingAgent(CountingAgent):
+    def __init__(self, retriever):
+        super().__init__()
+        self.retriever = retriever
+
+    def run(self, question):
+        if self.retriever.fail:
+            self.retriever.dense_fallbacks += 1
+        return super().run(question)
+
+
+def test_answers_from_a_keyword_only_search_are_not_checkpointed(tmp_path):
+    """Run during an embedding outage, then resume after the reset: the BM25-only answers
+    must be asked again with full search, not reused."""
+    golden = [
+        {"question": "q", "answerable": True, "expected_source": "s", "expected_controls": ["AC-6"]}
+    ]
+    ckpt = tmp_path / "ckpt.jsonl"
+    eval_answers(RetrievingAgent(FallbackRetriever(fail=True)), OkJudge(), golden, checkpoint=ckpt)
+    later = RetrievingAgent(FallbackRetriever(fail=False))
+    eval_answers(later, OkJudge(), golden, checkpoint=ckpt)
+    assert later.calls == 1

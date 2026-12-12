@@ -130,9 +130,13 @@ def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) ->
 
 def _score_one(agent: Agent, judge, row: dict) -> dict:
     """Ask one golden question and score it. skipped: the judge could not score it."""
+    retriever = getattr(agent, "retriever", None)
+    fallbacks_before = getattr(retriever, "dense_fallbacks", 0)
     started = time.perf_counter()
     answer = agent.run(row["question"])
     rec = {"lat": (time.perf_counter() - started) * 1000, "skipped": False}
+    # Answered from a keyword-only search (embedding quota): never reused from a checkpoint.
+    rec["fallback"] = getattr(retriever, "dense_fallbacks", 0) > fallbacks_before
     rec["dont_know"] = answer.text.strip() == DONT_KNOW
     if not row["answerable"] or rec["dont_know"]:
         return rec
@@ -180,7 +184,7 @@ def eval_answers(
         rec = done.get(key)
         if rec is None:
             rec = _score_one(agent, judge, row)
-            if checkpoint and not rec["skipped"]:
+            if checkpoint and not rec["skipped"] and not rec["fallback"]:
                 with checkpoint.open("a") as f:
                     f.write(json.dumps({"key": key, "rec": rec}) + "\n")
         lat.append(rec["lat"])
