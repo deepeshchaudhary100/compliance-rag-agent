@@ -1,5 +1,5 @@
 [Unit]
-Description=Run the eval if one is due (no results, BM25-only results, a week old, or requested)
+Description=Rebuild the public examples and run the eval, each only when due
 Wants=network-online.target
 After=network-online.target docker.service
 
@@ -7,5 +7,6 @@ After=network-online.target docker.service
 Type=oneshot
 TimeoutStartSec=6h
 ExecStartPre=/bin/bash /opt/cra/run-eval.sh --cleanup
+ExecStart=/bin/bash /opt/cra/run-eval.sh --examples-if-due
 ExecStart=/bin/bash /opt/cra/run-eval.sh --if-due
 ExecStopPost=/bin/bash /opt/cra/run-eval.sh --cleanup
