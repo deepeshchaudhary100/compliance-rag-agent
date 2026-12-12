@@ -28,6 +28,10 @@ $ErrorActionPreference = "Continue"
 $env:PYTHONWARNINGS = "ignore"
 $env:SUPPRESS_LABEL_WARNING = "True"
 
+# Oracle's installer puts oci.exe in ~\bin, which a new window may not have on PATH yet.
+if (-not (Get-Command oci -ErrorAction SilentlyContinue) -and (Test-Path "$HOME\bin\oci.exe")) {
+  $env:Path += ";$HOME\bin"
+}
 if (-not (Get-Command oci -ErrorAction SilentlyContinue)) {
   throw "OCI CLI not found. Install it first (see deploy/README.md, 'SSH via Bastion')."
 }
