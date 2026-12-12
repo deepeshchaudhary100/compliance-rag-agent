@@ -395,6 +395,28 @@ def create_app(
                 "</td></tr>"
             )
         chain = "".join(chain_rows)
+        eval_dir = settings.data_dir / "eval"
+        results = eval_dir / "results.md"
+        queued = (
+            "<p>Another eval is queued for the next run.</p>"
+            if (eval_dir / "run-requested").exists()
+            else ""
+        )
+        if results.exists():
+            from datetime import UTC, datetime
+
+            when = datetime.fromtimestamp(results.stat().st_mtime, UTC)
+            latest = (
+                f"<p>Written {when:%Y-%m-%d %H:%M} UTC.</p>{queued}"
+                f"<pre>{esc(results.read_text())}</pre>"
+            )
+        else:
+            latest = f"<p>No eval results yet.</p>{queued}"
+        latest += (
+            "<p><small>The eval runs by itself at 08:20 UTC (just after the Gemini daily "
+            "reset) when one is due: no results, results that fell back to keyword search, "
+            "or results older than 7 days.</small></p>"
+        )
         body = (
             "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
             "<link rel='stylesheet' href='/static/styles.css'></head><body class='page'>"
@@ -403,6 +425,7 @@ def create_app(
             "provider says it is back (retry delay, rate-limit reset or the daily reset), "
             "then is used again by itself.</p><table><thead><tr><th>#</th><th>Model</th>"
             f"<th>Status</th><th>Last reason</th></tr></thead><tbody>{chain}</tbody></table>"
+            f"<h1>Latest eval</h1>{latest}"
             "<h1>Usage, last 14 days</h1>"
             "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"
             "<th>Input tokens</th><th>Output tokens</th><th>Cost (if priced)</th></tr></thead>"
