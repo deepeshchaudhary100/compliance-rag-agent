@@ -369,3 +369,62 @@ def test_legal_pages_show_current_terms_version():
     static = Path("src/cra/api/static")
     for page in ("terms.html", "privacy.html"):
         assert f"Version {version}" in (static / page).read_text(), page
+
+
+# --- same-origin forms under Referrer-Policy, and re-applying --------------------
+
+
+def test_same_origin_post_with_null_origin_allowed(env):
+    """Browsers send `Origin: null` on same-origin forms when Referrer-Policy is strict."""
+    c, access, agent, uid = approved_client(env)
+    same = {"Origin": "null", "Sec-Fetch-Site": "same-origin"}
+    assert c.post("/api/chat", json={"question": "x"}, headers=same).status_code == 200
+
+
+def test_null_origin_from_other_site_refused(env):
+    c, access, agent, uid = approved_client(env)
+    for site in ("cross-site", "same-site", None):
+        h = {"Origin": "null"}
+        if site:
+            h["Sec-Fetch-Site"] = site
+        assert c.post("/api/chat", json={"question": "x"}, headers=h).status_code == 403
+
+
+def _reject(c, access):
+    rid = access.pending_requests()[0].id
+    c.post(f"/admin/requests/{rid}", data={"action": "reject"}, headers=ADMIN)
+
+
+def test_rejected_user_can_reapply_after_cooldown(env):
+    c, access, _, mail, _ = env()
+    me = sign_in(c)
+    request_access(c)
+    _reject(c, access)
+    info = c.get("/api/me").json()["user"]["reapply"]
+    assert info["allowed"] is False and info["after"]
+    assert request_access(c).status_code == 409
+    access.backdate_decisions(me["user"]["id"], days=8)
+    assert c.get("/api/me").json()["user"]["reapply"]["allowed"] is True
+    sent = len(mail.sent)
+    assert request_access(c).status_code == 200
+    assert c.get("/api/me").json()["user"]["status"] == "pending"
+    assert len(mail.sent) == sent + 1  # owner emailed again
+
+
+def test_reapply_has_a_lifetime_cap(env):
+    c, access, *_ = env()
+    me = sign_in(c)
+    for _ in range(3):
+        request_access(c)
+        _reject(c, access)
+        access.backdate_decisions(me["user"]["id"], days=8)
+    info = c.get("/api/me").json()["user"]["reapply"]
+    assert info["allowed"] is False and info["after"] is None
+    assert request_access(c).status_code == 409
+
+
+def test_revoked_user_cannot_reapply(env):
+    c, access, agent, uid = approved_client(env)
+    access.update_user(uid, status="revoked")
+    assert c.get("/api/me").json()["user"].get("reapply") is None
+    assert request_access(c).status_code == 409

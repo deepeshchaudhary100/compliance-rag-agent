@@ -5,12 +5,14 @@ import secrets
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
 MAX_TOKENS = 3
 TOKEN_PREFIX = "cra_"
+REAPPLY_COOLDOWN = timedelta(days=7)  # after a rejection, before asking again
+MAX_REQUESTS = 3  # per account, ever; keeps the owner's inbox safe from repeats
 
 Status = Literal["new", "pending", "approved", "rejected", "revoked"]
 Action = Literal["approve", "reject"]
@@ -293,6 +295,30 @@ class AccessStore:
         )
         self._q("UPDATE users SET status = 'pending' WHERE id = ?", (user_id,))
         return rid
+
+    def reapply_window(self, user_id: int) -> tuple[bool, str | None]:
+        """Whether a rejected user may ask again: (allowed, earliest UTC time or None if never)."""
+        rows = self._q(
+            "SELECT COUNT(*) AS n, MAX(decided_at) AS last FROM requests WHERE user_id = ?",
+            (user_id,),
+        )
+        n, last = rows[0]["n"], rows[0]["last"]
+        if n >= MAX_REQUESTS:
+            return False, None
+        if not last:
+            return True, None
+        after = datetime.fromisoformat(last) + REAPPLY_COOLDOWN
+        return datetime.now(UTC) >= after, after.isoformat(timespec="minutes")
+
+    def backdate_decisions(self, user_id: int, days: int) -> None:
+        """Test helper: move a user's decision times into the past."""
+        for r in self._q("SELECT id, decided_at FROM requests WHERE user_id = ?", (user_id,)):
+            if r["decided_at"]:
+                old = datetime.fromisoformat(r["decided_at"]) - timedelta(days=days)
+                self._q(
+                    "UPDATE requests SET decided_at = ? WHERE id = ?",
+                    (old.isoformat(timespec="seconds"), r["id"]),
+                )
 
     def get_request(self, request_id: int) -> AccessRequest | None:
         rows = self._q("SELECT * FROM requests WHERE id = ?", (request_id,))

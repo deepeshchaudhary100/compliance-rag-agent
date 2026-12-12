@@ -334,7 +334,16 @@ function renderAccess(me) {
   } else if (status === "pending") {
     panel.append(el("p", {}, "Your request is waiting for approval. You will get an email when it is decided."));
   } else if (status === "rejected") {
-    panel.append(el("p", {}, "Your access request was not approved. You can still read the examples and run the demo audit."));
+    const re = me.user.reapply || {};
+    if (re.allowed) {
+      panel.append(el("p", {}, "Your last request was not approved. You can send a new one with more detail."));
+      requestPanel(me);
+    } else if (re.after) {
+      const when = new Date(re.after).toLocaleString();
+      panel.append(el("p", {}, `Your access request was not approved. You can request again after ${when}. Meanwhile you can read the examples and run the demo audit.`));
+    } else {
+      panel.append(el("p", {}, "Your access request was not approved, and this account has used all its requests. You can still read the examples and run the demo audit."));
+    }
   } else if (status === "revoked") {
     panel.append(el("p", {}, "Your access has been revoked."));
   } else {
