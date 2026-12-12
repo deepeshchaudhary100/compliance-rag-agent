@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 
 from cra.config import Settings
-from cra.llm.base import LLMResponse, Message, ToolCall
+from cra.llm.base import LLMResponse, LLMUnavailable, Message, ToolCall
 from cra.llm.retry import call_with_retry
 
 _RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
@@ -110,7 +110,16 @@ class OpenAICompatChat:
         }
         if tools:
             body["tools"] = [{"type": "function", "function": t} for t in tools]
-        data = call_with_retry(lambda: self._post(body), is_retryable, sleep=self._sleep)
+        try:
+            data = call_with_retry(lambda: self._post(body), is_retryable, sleep=self._sleep)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                # Retired or unknown model (Groq shuts models down): unavailable, so a
+                # fallback chain moves on instead of the run failing.
+                raise LLMUnavailable(
+                    f"model {self.model} is not available: {exc.response.text[:300]}"
+                ) from exc
+            raise
 
         msg = data["choices"][0]["message"]
         calls = [

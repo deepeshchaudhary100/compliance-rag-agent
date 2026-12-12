@@ -227,3 +227,23 @@ def test_missing_key_fails_on_use_not_on_construction():
     chat = OpenAICompatChat(_settings(openai_compat_api_key=None))
     with pytest.raises(RuntimeError, match="OPENAI_COMPAT_API_KEY"):
         chat.generate([Message("user", "q")], TOOLS)
+
+
+def test_retired_model_404_is_unavailable_so_the_chain_moves_on():
+    """Groq answers 404 for a shut-down model; that must fail over, not crash the run."""
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(
+            404, json={"error": {"code": "model_decommissioned", "message": "gone"}}
+        )
+
+    with pytest.raises(LLMUnavailable, match="not available"):
+        _chat(handler).generate([Message("user", "hi")], tools=[])
+    assert len(calls) == 1  # no retries: a retired model does not come back
+
+
+def test_default_fallback_model_is_a_current_groq_model():
+    s = Settings(_env_file=None)
+    assert s.openai_compat_model == "qwen/qwen3.6-27b"
