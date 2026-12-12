@@ -9,6 +9,23 @@ data "oci_waf_protection_capabilities" "recommended" {
   group_tag      = ["Recommended"]
 }
 
+# Extra SQL injection checks the Recommended set lets through on a plain query string
+# (tautologies such as `' OR 1=1--`, stacked `; DROP TABLE`): libinjection (942100) and
+# OWASP CRS SQLi rules. Looked up by key, so a key this region lacks is just skipped.
+data "oci_waf_protection_capabilities" "sqli" {
+  for_each          = local.lb_on ? toset(var.waf_extra_sqli_keys) : toset([])
+  compartment_id    = local.c
+  key               = each.value
+  is_latest_version = [true]
+}
+
+locals {
+  waf_sqli_extra = flatten([
+    for d in data.oci_waf_protection_capabilities.sqli :
+    d.protection_capability_collection[0].items
+  ])
+}
+
 resource "oci_waf_web_app_firewall_policy" "web" {
   count          = local.lb_on ? 1 : 0
   compartment_id = local.c
@@ -95,6 +112,25 @@ resource "oci_waf_web_app_firewall_policy" "web" {
         content {
           key     = protection_capabilities.value.key
           version = protection_capabilities.value.version
+        }
+      }
+    }
+
+    # Extra SQLi checks on the URL, query and headers only (bodies stay log-only above).
+    dynamic "rules" {
+      for_each = length(local.waf_sqli_extra) > 0 ? [1] : []
+      content {
+        type                       = "PROTECTION"
+        name                       = "sqli-extra-block"
+        action_name                = var.waf_block_protections ? "block-403" : "log-only"
+        is_body_inspection_enabled = false
+
+        dynamic "protection_capabilities" {
+          for_each = local.waf_sqli_extra
+          content {
+            key     = protection_capabilities.value.key
+            version = protection_capabilities.value.version
+          }
         }
       }
     }
