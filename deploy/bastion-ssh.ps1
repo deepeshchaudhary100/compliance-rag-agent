@@ -13,6 +13,7 @@
 
 .EXAMPLE
   .\bastion-ssh.ps1
+  .\bastion-ssh.ps1 -Debug
   .\bastion-ssh.ps1 -Command "cd /opt/cra && docker compose ps"
 #>
 param(
@@ -20,7 +21,9 @@ param(
   [string]$Region = "ap-hyderabad-1",
   [string]$OciProfile = "cra",
   [string]$User = "opc",
-  [string]$Command = ""
+  [string]$Command = "",
+  # Prints every step, OCI CLI debug output and `ssh -v`, to see exactly where it fails.
+  [switch]$Debug
 )
 # Native commands report through $LASTEXITCODE. In Windows PowerShell 5.1, "Stop" would
 # turn any stderr line (such as the CLI's Python deprecation warning) into a fatal error.
@@ -37,6 +40,15 @@ if (-not (Get-Command oci -ErrorAction SilentlyContinue)) {
 }
 if (-not (Test-Path $Key)) { throw "SSH key not found: $Key" }
 if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) { throw "OpenSSH client not found." }
+
+$started = Get-Date
+function Step([string]$Text) {
+  $t = [int]((Get-Date) - $started).TotalSeconds
+  Write-Host "[$($t)s] $Text" -ForegroundColor Cyan
+}
+# OCI CLI network timeouts, so a stuck call fails with a message instead of hanging.
+$net = @("--connection-timeout", "10", "--read-timeout", "60")
+if ($Debug) { $net += "--debug" }
 
 # --- settings (OCIDs and private IPs are identifiers, not secrets) ----------------
 $conf = Join-Path $HOME ".oci\cra-bastion.json"
@@ -62,7 +74,9 @@ $ssh = (Get-Command ssh).Source
 function Get-SshArgs([string]$SessionId) {
   $bastionHost = "$SessionId@host.bastion.$Region.oci.oraclecloud.com"
   $proxy = "`"$ssh`" -i `"$Key`" -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $bastionHost"
-  $a = @("-i", $Key, "-o", "ProxyCommand=$proxy", "-o", "ServerAliveInterval=30",
+  $a = @()
+  if ($Debug) { $a += "-v" }
+  $a += @("-i", $Key, "-o", "ProxyCommand=$proxy", "-o", "ServerAliveInterval=30",
     "-o", "ConnectTimeout=20", "$User@$($cfg.target_ip)")
   if ($Command) { $a += $Command }
   return ,$a
@@ -72,6 +86,7 @@ if (Test-Path $cache) {
   $c = Get-Content $cache -Raw | ConvertFrom-Json
   if ($c.target_ip -eq $cfg.target_ip -and
       ([DateTimeOffset]::Parse($c.expires) - [DateTimeOffset]::UtcNow).TotalMinutes -gt 10) {
+    Step "Connecting with the saved Bastion session (no OCI calls)..."
     $sshArgs = Get-SshArgs $c.id
     & $ssh @sshArgs
     if ($LASTEXITCODE -ne 255) { exit $LASTEXITCODE }
@@ -82,10 +97,14 @@ if (Test-Path $cache) {
 
 # --- OCI sign-in: short-lived token, refreshed or renewed when needed -------------
 $auth = @("--auth", "security_token", "--profile", $OciProfile, "--region", $Region)
-& oci session validate --profile $OciProfile 2>$null | Out-Null
+Step "Checking the OCI CLI sign-in (profile $OciProfile)..."
+$v = & oci session validate --profile $OciProfile @net 2>&1
 if ($LASTEXITCODE -ne 0) {
-  & oci session refresh --profile $OciProfile 2>$null | Out-Null
+  Write-Host ($v | Out-String).Trim() -ForegroundColor Yellow
+  Step "Sign-in expired; refreshing the token..."
+  $r = & oci session refresh --profile $OciProfile @net 2>&1
   if ($LASTEXITCODE -ne 0) {
+    Write-Host ($r | Out-String).Trim() -ForegroundColor Yellow
     Write-Host "Opening the browser to sign in to OCI..."
     & oci session authenticate --region $Region --profile-name $OciProfile
     if ($LASTEXITCODE -ne 0) { throw "OCI sign-in failed." }
@@ -93,12 +112,18 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 function Invoke-Oci([string[]]$OciArgs) {
-  $out = & oci @OciArgs @auth 2>$null
-  if ($LASTEXITCODE -ne 0) { throw "oci $($OciArgs -join ' ') failed." }
+  $err = Join-Path $env:TEMP "cra-oci-err.txt"
+  $out = & oci @OciArgs @auth @net 2>$err
+  $code = $LASTEXITCODE
+  $msg = if (Test-Path $err) { (Get-Content $err -Raw) } else { "" }
+  Remove-Item $err -ErrorAction SilentlyContinue
+  if ($Debug -and $msg) { Write-Host $msg -ForegroundColor DarkGray }
+  if ($code -ne 0) { throw "oci $($OciArgs -join ' ') failed (exit $code):`n$msg" }
   if ($out) { return ($out | Out-String | ConvertFrom-Json) }
 }
 
 # --- reuse a session with at least 10 minutes left, or create one ----------------
+Step "Looking for an active Bastion session..."
 $sessions = Invoke-Oci @("bastion", "session", "list", "--bastion-id", $cfg.bastion_id,
   "--session-lifecycle-state", "ACTIVE", "--all")
 $now = [DateTimeOffset]::UtcNow
@@ -111,7 +136,7 @@ $session = $sessions.data | Where-Object {
 if (-not $session) {
   $pub = Join-Path $env:TEMP "cra-bastion-key.pub"
   & ssh-keygen -y -f $Key | Set-Content -Encoding ascii $pub
-  Write-Host "Creating a Bastion session (about 30 seconds)..."
+  Step "Creating a Bastion session (about 30 seconds)..."
   $created = Invoke-Oci @("bastion", "session", "create-port-forwarding",
     "--bastion-id", $cfg.bastion_id,
     "--display-name", "cra-ssh-$(Get-Date -Format yyyyMMdd-HHmm)",
@@ -133,6 +158,7 @@ if (-not $session) {
 $expires = [DateTimeOffset]::Parse($session."time-created").AddSeconds($session."session-ttl-in-seconds")
 [pscustomobject]@{ id = $session.id; target_ip = $cfg.target_ip; expires = $expires.ToString("o") } |
   ConvertTo-Json | Set-Content $cache
+Step "Connecting to the VM through Bastion..."
 $sshArgs = Get-SshArgs $session.id
 # A new session can take a little while after ACTIVE before it forwards; retry on
 # ssh's connection-failure code (255) only.
