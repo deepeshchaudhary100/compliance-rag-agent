@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -69,6 +70,7 @@ def create_app(
     access_store: AccessStore | None = None,
     mailer=None,
     oauth=None,
+    doc_store=None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging()
@@ -104,6 +106,27 @@ def create_app(
         return access_store or AccessStore(
             settings.app_db, settings.owner_email, settings.default_daily_limit
         )
+
+    @lru_cache(maxsize=1)
+    def get_docs():
+        if doc_store is not None:
+            return doc_store
+        from cra.llm.gemini import GeminiEmbedder
+        from cra.tenant.docs import DocStore
+
+        return DocStore(settings.data_dir / "docs.db", GeminiEmbedder(settings))
+
+    @lru_cache(maxsize=1)
+    def get_cache():
+        from cra.ops.store import AnswerCache
+
+        return AnswerCache(settings.data_dir / "ops.db", ttl_s=settings.cache_ttl_hours * 3600)
+
+    @lru_cache(maxsize=1)
+    def get_ledger():
+        from cra.ops.store import UsageLedger
+
+        return UsageLedger(settings.data_dir / "ops.db", prices=settings.model_price_map)
 
     secret = settings.session_secret or secrets.token_hex(32)
     if not settings.session_secret:
@@ -220,18 +243,13 @@ def create_app(
         body: ChatRequest,
         who: Annotated[access_routes.Caller, Depends(caller)],
     ):
+        from cra.agent.agent import DONT_KNOW
         from cra.llm.base import LLMUnavailable
+        from cra.ops.store import cache_key
 
+        day = access_routes.today()
         quota_user = who.user if who.kind == "user" else None
-        used = 0
-        if quota_user is not None:
-            used = get_access().used_today(quota_user.id, access_routes.today())
-            if quota_user.remaining(used) == 0:
-                raise HTTPException(
-                    429,
-                    f"You have used your daily limit of {quota_user.daily_limit} questions. "
-                    + access_routes.QUOTA_RESET,
-                )
+        used = get_access().used_today(quota_user.id, day) if quota_user is not None else 0
         if not store.is_ready():
             raise HTTPException(503, NOT_READY)
         snapshot = None
@@ -243,19 +261,134 @@ def create_app(
         elif body.use_demo_snapshot:
             snapshot = _demo()
         rid = request_id_var.get()
+        docs = None
+        if quota_user is not None and get_docs().list(quota_user.id):
+            from cra.tenant.docs import UserDocs
+
+            docs = UserDocs(get_docs(), quota_user.id)
+        remaining = quota_user.remaining(used) if quota_user is not None else None
+
+        # Only questions that depend on nothing personal are cached: no snapshot, no
+        # documents. The key includes the index version, so a rebuild starts fresh.
+        key = None
+        if snapshot is None and docs is None:
+            version = getattr(store, "version", lambda: "")()
+            key = cache_key(body.question, version, settings.answer_mode)
+            hit = get_cache().get(key)
+            if hit is not None:
+                get_ledger().outcome("cached", day)
+                # A cached answer costs no model call, so it does not use the daily limit.
+                return {**hit, "request_id": rid, "remaining": remaining, "cached": True}
+
+        if quota_user is not None and remaining == 0:
+            get_ledger().outcome("quota", day)
+            raise HTTPException(
+                429,
+                f"You have used your daily limit of {quota_user.daily_limit} questions. "
+                + access_routes.QUOTA_RESET,
+            )
         try:
-            answer = agent_factory().run(body.question, snapshot=snapshot)
+            extra = {"docs": docs} if docs is not None else {}
+            answer = agent_factory().run(body.question, snapshot=snapshot, **extra)
         except LLMUnavailable as exc:
             log.warning("llm_unavailable", request_id=rid, error=str(exc))
+            get_ledger().outcome("llm_unavailable", day)
             daily = "perday" in str(exc).lower().replace(" ", "")
             raise HTTPException(503, DAILY_QUOTA if daily else RATE_LIMITED) from exc
         log.info("agent_trace", request_id=rid, trace=answer.trace)
-        remaining = None
+        get_ledger().record_trace(answer.trace, day)
+        get_ledger().outcome("answered", day)
+        result = answer.model_dump()
+        if key is not None and answer.text != DONT_KNOW:
+            get_cache().put(key, result)
         if quota_user is not None:
             # Only answered questions count; a model outage does not use the quota.
-            get_access().add_usage(quota_user.id, access_routes.today())
+            get_access().add_usage(quota_user.id, day)
             remaining = quota_user.remaining(used + 1)
-        return {**answer.model_dump(), "request_id": rid, "remaining": remaining}
+        return {**result, "request_id": rid, "remaining": remaining, "cached": False}
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics(_: Annotated[None, Depends(require_auth)]):
+        return Response(get_ledger().prometheus(), media_type="text/plain; version=0.0.4")
+
+    @app.get("/admin/usage", include_in_schema=False)
+    def usage_page(_: Annotated[None, Depends(require_auth)]):
+        import html
+
+        esc = html.escape
+        day = access_routes.today()
+
+        def money(v):
+            return "" if v is None else f"${v:.4f}"
+
+        usage = "".join(
+            f"<tr><td>{esc(r['day'])}</td><td>{esc(r['model'])}</td><td>{r['calls']}</td>"
+            f"<td>{r['input_tokens']:,}</td><td>{r['output_tokens']:,}</td>"
+            f"<td>{money(r['cost_usd'])}</td></tr>"
+            for r in get_ledger().usage(day)
+        )
+        outcomes = "".join(
+            f"<tr><td>{esc(r['day'])}</td><td>{esc(r['outcome'])}</td><td>{r['count']}</td></tr>"
+            for r in get_ledger().outcomes(day)
+        )
+        body = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
+            "<link rel='stylesheet' href='/static/styles.css'></head><body class='page'>"
+            "<p><a href='/admin'>← Admin</a></p><h1>Usage, last 14 days</h1>"
+            "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"
+            "<th>Input tokens</th><th>Output tokens</th><th>Cost (if priced)</th></tr></thead>"
+            f"<tbody>{usage}</tbody></table>"
+            "<h2>Chat outcomes</h2><table><thead><tr><th>Day</th><th>Outcome</th><th>Count</th>"
+            f"</tr></thead><tbody>{outcomes}</tbody></table>"
+            "<p><small>Cost is shown only for models with a price in MODEL_PRICES; the free "
+            "tiers cost nothing. Prometheus counters: <code>/metrics</code>.</small></p>"
+            "</body></html>"
+        )
+        return HTMLResponse(body)
+
+    def doc_owner(who: access_routes.Caller) -> int:
+        if who.kind != "user" or who.user is None:
+            raise HTTPException(403, "Sign in with Google or GitHub to keep your own documents.")
+        return who.user.id
+
+    @app.get("/api/docs")
+    def list_docs(who: Annotated[access_routes.Caller, Depends(caller)]):
+        uid = doc_owner(who)
+        limits = get_docs().limits
+        return {
+            "docs": [vars(d) for d in get_docs().list(uid)],
+            "limits": {"max_docs": limits.max_docs, "max_bytes": limits.max_bytes},
+        }
+
+    @app.post("/api/docs")
+    @rate
+    async def upload_doc(
+        request: Request,
+        who: Annotated[access_routes.Caller, Depends(caller)],
+        file: Annotated[UploadFile, File()],
+    ):
+        from cra.llm.base import LLMUnavailable
+        from cra.tenant.docs import DocError
+
+        uid = doc_owner(who)
+        limit = get_docs().limits.max_bytes
+        data = await file.read(limit + 1)
+        try:
+            doc = await run_in_threadpool(get_docs().add, uid, file.filename or "", data)
+        except DocError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except LLMUnavailable as exc:
+            raise HTTPException(503, RATE_LIMITED) from exc
+        get_access().log(f"user:{uid}", "doc_upload", f"{doc.id}:{doc.name}")
+        return vars(doc)
+
+    @app.delete("/api/docs/{doc_id}", status_code=204)
+    def delete_doc(doc_id: int, who: Annotated[access_routes.Caller, Depends(caller)]):
+        uid = doc_owner(who)
+        if not get_docs().delete(uid, doc_id):
+            raise HTTPException(404, "No such document")
+        get_access().log(f"user:{uid}", "doc_delete", str(doc_id))
+        return Response(status_code=204)
 
     @app.post("/api/audit")
     @rate

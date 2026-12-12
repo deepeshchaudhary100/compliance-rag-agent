@@ -40,6 +40,32 @@ Stack: Python 3.12, FastAPI, Gemini API (`google-genai`), OpenAI-compatible APIs
 
 Sign-in with Google or GitHub (verified emails only) after ticking the Terms and Privacy checkbox; each acceptance is stored with its version, time and IP. New users send a short request; the owner gets an email with signed Approve/Reject links (confirm page, 48 h, single use) and also has an `/admin` page. Approved users get a daily question limit; revoking takes effect on the next request. See [ADR 0007](docs/adr/0007-access-control.md).
 
+### Your own documents (multi-tenant RAG)
+
+Approved users can upload up to 5 policies or runbooks (PDF, .txt, .md). The agent searches them next to the standards, so a question like "does my password policy meet PCI DSS 8.3.6?" is answered from both, with citations to each. Isolation is by construction: every row carries the owner's user id, every query filters on it, no route accepts a user id from the client, and the agent only ever gets a searcher already bound to the signed-in user. Tests check that another user cannot list, search, read or delete. See [ADR 0009](docs/adr/0009-tenant-documents.md).
+
+### Use it from Claude, Cline or Cursor (MCP)
+
+Create a personal API token on the website (API tokens → New token), then add the MCP server to your host. For Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "compliance-rag-agent": {
+      "command": "uvx",
+      "args": ["--from", "compliance-rag-agent[mcp] @ git+https://github.com/deepeshchaudhary100/compliance-rag-agent", "cra-mcp"],
+      "env": { "CRA_TOKEN": "cra_your_token_here" }
+    }
+  }
+}
+```
+
+Tools: `ask_compliance`, `audit_gcp_snapshot` (a JSON file on your computer, or empty for the demo) and `list_my_documents`. The server only calls the public API with your token, so your access, daily limit and audit log are the same as on the website. Scripts can call the API directly with `Authorization: Bearer cra_…`. See [ADR 0010](docs/adr/0010-api-tokens-and-mcp.md).
+
+### Cache, usage and costs
+
+Identical questions (no snapshot, no personal documents) are answered from a cache keyed on the index version, so they are instant and do not use the daily limit. Every model call's tokens are recorded per model and day: `/admin/usage` shows the last 14 days (with costs if `MODEL_PRICES` is set) and `/metrics` exposes Prometheus counters. See [ADR 0011](docs/adr/0011-answer-cache-and-usage.md).
+
 ## Security and operations
 
 The details are in [`SECURITY.md`](SECURITY.md). In short:
@@ -77,6 +103,10 @@ With Docker: `mkdir -p data && sudo chown 10001:10001 data` (the container runs 
 | GET | `/api/me` | | signed-in user, status, quota left, sign-in providers |
 | POST | `/api/access-request` | `{"company", "role", "purpose"}` | `{"status": "pending"}` |
 | POST | `/api/chat` | `{"question": str, "use_demo_snapshot": bool, "snapshot": object}` | answer, citations, `grounded`, findings, fixes, trace, `request_id`, `remaining` |
+| GET / POST | `/api/docs` | multipart `file` (PDF, .txt, .md) | your documents and limits / the new document |
+| GET / POST | `/api/tokens` | `{"name": str}` (browser session only) | your tokens / the new token, shown once |
+| DELETE | `/api/tokens/{id}` | | 204 |
+| DELETE | `/api/docs/{id}` | | 204, or 404 if it is not yours |
 | POST | `/api/audit` | multipart `file` (needs access) or form `use_demo_snapshot=true` (public) | findings and fixes |
 
 Every response has an `X-Request-ID` header that matches the JSON log lines (the access log and the agent's per-step trace of tool calls, model calls, latency and token counts). `/api/chat` accepts an approved signed-in user (within the daily limit) or the owner's basic-auth credentials; with neither configured it answers 401 unless `ALLOW_ANONYMOUS=true`. `/healthz`, `/api/examples`, `/api/me` and the demo audit are open. The OpenAPI docs pages are disabled on the public server.

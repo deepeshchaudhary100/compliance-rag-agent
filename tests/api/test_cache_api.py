@@ -1,0 +1,110 @@
+"""Repeated questions are served from the cache without using quota; usage is visible."""
+
+import base64
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cra.access.oauth import Identity
+from cra.access.store import AccessStore
+from cra.agent.agent import AgentAnswer
+from cra.api.app import create_app
+from cra.config import Settings
+from tests.api.test_access_flow import OWNER, VERSION, FakeOAuth, Mail
+
+ADMIN = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
+
+
+class Store:
+    def __init__(self):
+        self.v = "v1"
+
+    def is_ready(self):
+        return True
+
+    def version(self):
+        return self.v
+
+
+class CountingAgent:
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, question, snapshot=None, **kw):
+        self.calls += 1
+        trace = [{"type": "llm", "model": "m1", "usage": {"input_tokens": 10, "output_tokens": 5}}]
+        return AgentAnswer(
+            text=f"answer {self.calls}", citations=[], findings=[], fixes=[], trace=trace
+        )
+
+
+@pytest.fixture
+def env(tmp_path):
+    s = Settings(
+        _env_file=None,
+        data_dir=tmp_path,
+        basic_auth_user="admin",
+        basic_auth_password="pw",
+        owner_email=OWNER,
+        session_secret="test-secret",
+        public_url="https://rag.example",
+        terms_version=VERSION,
+        default_daily_limit=1,
+    )
+    access = AccessStore(tmp_path / "app.db", owner_email=OWNER, default_limit=1)
+    oauth, agent, store = FakeOAuth(), CountingAgent(), Store()
+    app = create_app(
+        settings=s,
+        store=store,
+        agent_factory=lambda: agent,
+        access_store=access,
+        mailer=Mail(),
+        oauth=oauth,
+    )
+    oauth.next = Identity("google", "a", "asha@example.com", "Asha", None)
+    c = TestClient(app, base_url="https://rag.example")
+    c.get(f"/auth/google/login?accept={VERSION}")
+    access.update_user(c.get("/api/me").json()["user"]["id"], status="approved")
+    return c, agent, store, app
+
+
+def test_repeat_question_is_cached_and_free(env):
+    c, agent, *_ = env
+    first = c.post("/api/chat", json={"question": "What is SC-7?"}).json()
+    assert first["remaining"] == 0 and not first.get("cached")
+    again = c.post("/api/chat", json={"question": "what is sc-7"})
+    assert again.status_code == 200  # served even though the daily limit is used up
+    assert again.json()["text"] == "answer 1" and again.json()["cached"] is True
+    assert again.json()["remaining"] == 0
+    assert agent.calls == 1
+    assert c.post("/api/chat", json={"question": "Something new"}).status_code == 429
+
+
+def test_rebuilt_index_invalidates_the_cache(env):
+    c, agent, store, _ = env
+    admin = TestClient(c.app, base_url="https://rag.example", headers=ADMIN)
+    admin.post("/api/chat", json={"question": "q"})
+    store.v = "v2"
+    assert admin.post("/api/chat", json={"question": "q"}).json()["text"] == "answer 2"
+
+
+def test_snapshot_questions_are_not_cached(env):
+    c, agent, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    for _ in range(2):
+        admin.post("/api/chat", json={"question": "audit it", "use_demo_snapshot": True})
+    assert agent.calls == 2
+
+
+def test_metrics_and_usage_need_admin(env):
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    admin.post("/api/chat", json={"question": "q"})
+    admin.post("/api/chat", json={"question": "q"})
+    assert TestClient(app).get("/metrics").status_code == 401
+    text = admin.get("/metrics").text
+    assert 'cra_chat_requests_total{outcome="answered"} 1' in text
+    assert 'cra_chat_requests_total{outcome="cached"} 1' in text
+    assert 'cra_llm_tokens_total{model="m1",direction="input"} 10' in text
+    page = admin.get("/admin/usage")
+    assert page.status_code == 200 and "m1" in page.text

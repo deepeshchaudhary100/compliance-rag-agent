@@ -132,6 +132,13 @@ class IndexStore:
             _COLLECTION, embedding_function=None, metadata={"hnsw:space": "cosine"}
         )
 
+    def version(self) -> str:
+        """Changes whenever a build completes (used to invalidate cached answers)."""
+        try:
+            return str(self._chunks_file.stat().st_mtime_ns)
+        except FileNotFoundError:
+            return ""
+
     def is_ready(self) -> bool:
         return self._chunks_file.exists() and self._chunks_file.stat().st_size > 0
 

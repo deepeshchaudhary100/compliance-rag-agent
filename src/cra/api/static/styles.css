@@ -111,3 +111,11 @@ body.plain { background: var(--bg); }
 .doc table { margin: 1rem 0; }
 .doc form.inline { display: flex; gap: .3rem; align-items: center; }
 .doc .meta { margin-top: 0; }
+
+/* My documents */
+.panel.docs { min-height: 0; grid-column: 1 / -1; }
+.docs-list { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.docs-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
+  padding: 0.4rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.tokens-head { margin-top: 1.25rem; }
+.banner code { overflow-wrap: anywhere; user-select: all; }

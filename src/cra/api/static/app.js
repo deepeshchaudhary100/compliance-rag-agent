@@ -44,11 +44,11 @@ function answerNode(data) {
     const list = el("div", { class: "cites" });
     data.citations.forEach((c, i) => {
       const d = el("details", { class: "cite" });
-      const label = `[${i + 1}] ${c.source_id}${c.control_id ? " · " + c.control_id : ""}`;
+      const source = c.source_id === "doc" ? "your document" : c.source_id;
+      const label = `[${i + 1}] ${source}${c.control_id ? " · " + c.control_id : ""}`;
       d.append(el("summary", {}, label));
       d.append(el("blockquote", {}, c.quote));
-      const a = el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source");
-      d.append(a);
+      if (c.url) d.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source"));
       list.append(d);
     });
     node.append(list);
@@ -60,7 +60,8 @@ function renderAnswer(data) {
   const node = answerNode(data);
   const llm = (data.trace || []).filter((t) => t.type === "llm" && t.model);
   const model = llm.length ? ` · ${llm[llm.length - 1].model}` : "";
-  node.append(el("div", { class: "meta" }, `request ${data.request_id}${model}`));
+  const cached = data.cached ? " · cached answer (did not use your daily limit)" : "";
+  node.append(el("div", { class: "meta" }, `request ${data.request_id}${model}${cached}`));
   const examples = $("#examples");
   if (examples) examples.remove();
   $("#messages").append(node);
@@ -341,6 +342,85 @@ function renderAccess(me) {
   }
 }
 
+async function renderDocs() {
+  const panel = $("#docs-panel");
+  panel.hidden = false;
+  const resp = await fetch("/api/docs");
+  if (!resp.ok) {
+    panel.hidden = true;
+    return;
+  }
+  const data = await resp.json();
+  const list = $("#docs-list");
+  list.replaceChildren();
+  $("#docs-count").textContent = `${data.docs.length} / ${data.limits.max_docs}`;
+  for (const d of data.docs) {
+    const li = el("li");
+    li.append(el("span", {}, `${d.name} · ${(d.bytes / 1024).toFixed(0)} KB · ${d.chunks} passages`));
+    const del = el("button", { class: "secondary", type: "button" }, "Delete");
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete ${d.name}? This cannot be undone.`)) return;
+      const r = await fetch(`/api/docs/${d.id}`, { method: "DELETE" });
+      if (!r.ok) banner("error", await errorText(r));
+      renderDocs();
+    });
+    li.append(del);
+    list.append(li);
+  }
+}
+
+async function renderTokens() {
+  const resp = await fetch("/api/tokens");
+  if (!resp.ok) return;
+  const list = $("#tokens-list");
+  list.replaceChildren();
+  for (const t of (await resp.json()).tokens) {
+    const li = el("li");
+    const used = t.last_used_at ? `last used ${t.last_used_at.slice(0, 10)}` : "never used";
+    li.append(el("span", {}, `${t.name} · ${t.prefix}… · ${used}`));
+    const del = el("button", { class: "secondary", type: "button" }, "Revoke");
+    del.addEventListener("click", async () => {
+      if (!confirm(`Revoke ${t.name}? Anything using it stops working.`)) return;
+      const r = await fetch(`/api/tokens/${t.id}`, { method: "DELETE" });
+      if (!r.ok) banner("error", await errorText(r));
+      renderTokens();
+    });
+    li.append(del);
+    list.append(li);
+  }
+}
+
+$("#token-btn").addEventListener("click", async () => {
+  const name = prompt("Name this token (for example: laptop, Claude Desktop)");
+  if (!name) return;
+  const r = await fetch("/api/tokens", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!r.ok) {
+    banner("error", await errorText(r));
+    return;
+  }
+  const data = await r.json();
+  const note = banner("info", "Copy this token now; it will not be shown again: ");
+  note.append(el("code", {}, data.token));
+  renderTokens();
+});
+
+$("#doc-input").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const form = new FormData();
+  form.append("file", file);
+  const note = banner("info", `Indexing ${file.name}…`);
+  const r = await fetch("/api/docs", { method: "POST", body: form });
+  note.remove();
+  if (!r.ok) banner("error", await errorText(r));
+  renderDocs();
+});
+
 async function renderExamples() {
   const box = $("#examples");
   if (!box) return;
@@ -387,7 +467,11 @@ async function load() {
   $("#chat-form").classList.toggle("locked", !state.canChat);
   renderAccount(me);
   renderAccess(me);
-  if (approved) setQuota(me.user.remaining);
+  if (approved) {
+    setQuota(me.user.remaining);
+    renderDocs();
+    renderTokens();
+  }
   renderHealth();
 }
 
