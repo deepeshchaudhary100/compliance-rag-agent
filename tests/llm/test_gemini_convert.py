@@ -238,3 +238,16 @@ def test_query_embedding_gives_up_fast_document_embedding_rides_it_out():
     with pytest.raises(LLMUnavailable):
         emb.embed(["q"], task="query")
     assert len(calls) == 2  # one retry, then the keyword fallback answers
+
+
+def test_preview_models_use_the_v1beta_api(monkeypatch):
+    """Preview models are served on v1beta only: on v1 they answer 404 and sit out."""
+    from cra.config import Settings
+    from cra.llm import gemini
+
+    seen = []
+    monkeypatch.setattr(gemini, "make_client", lambda s, api_version=None: seen.append(api_version))
+    s = Settings(_env_file=None, gemini_api_key="k")
+    _ = gemini.GeminiChat(s, model="gemini-3-flash-preview").client
+    _ = gemini.GeminiChat(s, model="gemini-3.6-flash").client
+    assert seen == ["v1beta", None]

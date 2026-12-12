@@ -37,12 +37,13 @@ def is_retryable(exc: Exception) -> bool:
     ) or _is_http_transport_error(exc)
 
 
-def make_client(settings: Settings) -> genai.Client:
+def make_client(settings: Settings, api_version: str | None = None) -> genai.Client:
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is not set")
     # Timeout in milliseconds; the SDK default is no timeout at all.
     return genai.Client(
-        api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=30_000)
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(timeout=30_000, api_version=api_version),
     )
 
 
@@ -51,10 +52,15 @@ class _LazyClient:
         self._settings = settings
         self._client = client
 
+    api_version: str | None = None
+
     @property
     def client(self) -> genai.Client:
         if self._client is None:
-            self._client = make_client(self._settings)
+            if self.api_version:
+                self._client = make_client(self._settings, self.api_version)
+            else:
+                self._client = make_client(self._settings)
         return self._client
 
 
@@ -207,6 +213,8 @@ class GeminiChat(_LazyClient):
     ):
         super().__init__(settings, client)
         self.model = model or settings.chat_model
+        # Preview models are served on v1beta only (on v1 they answer 404).
+        self.api_version = "v1beta" if "preview" in self.model else None
         # Gemma models on the Gemini API take neither function declarations nor a system
         # instruction; they still help as a last resort, answering from general knowledge.
         self.supports_tools = not self.model.startswith("gemma")
