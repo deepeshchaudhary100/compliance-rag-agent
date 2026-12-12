@@ -36,3 +36,10 @@ def store(tmp_path, chunks):
     s = IndexStore(tmp_path / "index", FakeEmbedder())
     s.build(chunks)
     return s
+
+
+@pytest.fixture(autouse=True)
+def _isolated_data_dir(tmp_path, monkeypatch):
+    # Apps built with default settings write ops.db/docs.db under DATA_DIR; keep every
+    # test's files in its own temp dir so no state leaks between tests or into ./data.
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))

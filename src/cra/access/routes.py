@@ -399,6 +399,7 @@ def install(
             for e in access.recent_log(30)
         )
         body = (
+            "<p><a href='/admin/usage'>Model usage and costs →</a></p>"
             f"<h2>Pending requests</h2>{pending}"
             "<h2>Users</h2><table><thead><tr><th>User</th><th>Status</th><th>Used today</th>"
             f"<th>Daily limit (empty = none)</th></tr></thead><tbody>{''.join(urows)}</tbody>"
