@@ -10,8 +10,11 @@ services:
     environment:
       # Model order, best first (pull-based config: changes here reach the VM on deploy).
       # Each model sits out only until its provider says it is back; see ADR 0006.
+      # Free-tier requests/day per model (each has its own quota): hydrogen, 3.8 and 3.6
+      # flash 20 each; groq models 1,000 each (8K tokens/min); 3.5 and 3.1 flash-lite 500
+      # each; gemma-4-31b 14,400 (no tools). One answer takes about 3-6 model calls.
       MODEL_CHAIN: >-
-        ${MODEL_CHAIN:-gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,gemini:gemini-3.5-flash-lite,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}
+        ${MODEL_CHAIN:-gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}
     volumes:
       - ./data:/app/data
     expose:
