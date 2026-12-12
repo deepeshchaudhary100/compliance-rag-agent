@@ -247,3 +247,19 @@ def test_retired_model_404_is_unavailable_so_the_chain_moves_on():
 def test_default_fallback_model_is_a_current_groq_model():
     s = Settings(_env_file=None)
     assert s.openai_compat_model == "openai/gpt-oss-120b"
+
+
+@pytest.mark.parametrize(
+    "status,code",
+    [(400, "context_length_exceeded"), (400, "json_validate_failed"), (413, "rate_limit_exceeded")],
+)
+def test_request_this_model_cannot_take_moves_the_chain_on(status, code):
+    """A 400 (context too long, bad JSON) or 413 (request bigger than the per-minute token
+    limit) is about this request on this model: the next model answers, none is benched."""
+
+    def handler(req):
+        return httpx.Response(status, json={"error": {"code": code, "message": "no"}})
+
+    with pytest.raises(LLMUnavailable) as info:
+        _chat(handler).generate([Message("user", "hi")], [])
+    assert info.value.retry_after == 0
