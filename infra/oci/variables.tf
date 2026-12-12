@@ -42,3 +42,9 @@ variable "backup_retention_days" {
   type        = number
   default     = 14
 }
+
+variable "bastion_client_cidrs" {
+  description = "Source ranges allowed to connect to the bastion."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}

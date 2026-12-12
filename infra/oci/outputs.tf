@@ -9,3 +9,16 @@ output "backup_bucket" {
 output "next_steps" {
   value = "Confirm the subscription email from OCI, then on the VM: curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/ops-setup.sh | sudo bash"
 }
+
+output "bastion_id" {
+  value = try(oci_bastion_bastion.ssh[0].id, null)
+}
+
+output "bastion_private_ip" {
+  description = "Allow port 22 on the VM from this address only."
+  value       = try(oci_bastion_bastion.ssh[0].private_endpoint_ip_address, null)
+}
+
+output "vm_private_ip" {
+  value = try(data.oci_core_vnic.vm[0].private_ip_address, null)
+}
