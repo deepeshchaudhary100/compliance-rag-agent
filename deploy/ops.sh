@@ -38,13 +38,16 @@ trap cleanup EXIT
 log() { echo "cra-ops: $*" >&2; }
 oci_() { "$OCI" --auth instance_principal "$@"; }
 
-if [[ ! -f $CONF ]]; then
+# `update` (pull the image, roll back a broken one) needs no OCI configuration.
+if [[ ! -f $CONF && ${1:-} != update ]]; then
   log "no $CONF: OCI not configured, nothing to do"
   exit 0
 fi
-# shellcheck source=/dev/null
-source "$CONF"
-: "${COMPARTMENT_ID:?COMPARTMENT_ID missing in $CONF}"
+if [[ -f $CONF ]]; then
+  # shellcheck source=/dev/null
+  source "$CONF"
+  : "${COMPARTMENT_ID:?COMPARTMENT_ID missing in $CONF}"
+fi
 BUCKET=${BACKUP_BUCKET:-cra-backups}
 REGION=${OCI_REGION:-ap-hyderabad-1}
 
@@ -258,7 +261,41 @@ reload_caddy() {
   rm -f "$STATE/caddy-changed"
 }
 
+# Pull the app image; a new one that is not healthy within ~3 min is rolled back to the
+# previous image and remembered, so later runs do not try it again (a fixed build gets a
+# new image ID and goes through).
+update() {
+  local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml") img prev new cid status i
+  mkdir -p "$STATE"
+  img=$("${c[@]}" config --images app | head -n1)
+  prev=$("$DOCKER" image inspect -f '{{.Id}}' "$img" 2>/dev/null || true)
+  "${c[@]}" pull --quiet app
+  new=$("$DOCKER" image inspect -f '{{.Id}}' "$img")
+  if [[ $new != "$prev" ]] && grep -qxF "$new" "$STATE/bad-images" 2>/dev/null; then
+    log "skipping image $new: it failed its health check before"
+    [[ -n $prev ]] && "$DOCKER" tag "$prev" "$img"
+    "${c[@]}" up -d --remove-orphans
+    return 0
+  fi
+  "${c[@]}" up -d --remove-orphans
+  [[ $new == "$prev" ]] && return 0
+  cid=$("${c[@]}" ps -q app)
+  for ((i = 0; i < ${HEALTH_TRIES:-36}; i++)); do
+    status=$("$DOCKER" inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || true)
+    [[ $status == healthy ]] && { log "new image $new is healthy"; return 0; }
+    sleep "${HEALTH_SLEEP:-5}"
+  done
+  log "new image $new not healthy ($status): rolling back to $prev"
+  echo "$new" >> "$STATE/bad-images"
+  if [[ -n $prev ]]; then
+    "$DOCKER" tag "$prev" "$img"
+    "${c[@]}" up -d --force-recreate app
+  fi
+  return 1
+}
+
 case ${1:-} in
+  update) update ;;
   health) health ;;
   backup) backup ;;
   list-backups) list_backups ;;
@@ -266,5 +303,5 @@ case ${1:-} in
   sync-cert) sync_cert ;;
   sync-config) sync_config ;;
   reload-caddy) reload_caddy ;;
-  *) echo "usage: cra-ops health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy" >&2; exit 2 ;;
+  *) echo "usage: cra-ops update|health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy" >&2; exit 2 ;;
 esac
