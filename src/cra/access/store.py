@@ -1,11 +1,16 @@
 """SQLite repository for users, access requests, usage counts, consents and the audit log."""
 
+import hashlib
+import secrets
 import sqlite3
 import threading
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
+
+MAX_TOKENS = 3
+TOKEN_PREFIX = "cra_"
 
 Status = Literal["new", "pending", "approved", "rejected", "revoked"]
 Action = Literal["approve", "reject"]
@@ -47,6 +52,16 @@ CREATE TABLE IF NOT EXISTS consents (
   accepted_at TEXT NOT NULL,
   ip TEXT,
   user_agent TEXT
+);
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
@@ -93,6 +108,20 @@ class AccessRequest:
 class Decision:
     user: User
     request: AccessRequest
+
+
+@dataclass(frozen=True)
+class ApiToken:
+    id: int
+    name: str
+    prefix: str
+    created_at: str
+    last_used_at: str | None
+
+
+def _hash_token(token: str) -> str:
+    # Tokens are 32 random bytes, so a plain SHA-256 is enough (no password-style KDF needed).
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class AccessStore:
@@ -180,6 +209,50 @@ class AccessStore:
         if daily_limit != -1:
             self._q("UPDATE users SET daily_limit = ? WHERE id = ?", (daily_limit, user_id))
         return self.get_user(user_id)
+
+    # --- personal API tokens -------------------------------------------------------
+
+    def create_token(self, user_id: int, name: str) -> tuple[str, ApiToken]:
+        """Return the token (shown once) and its record; only the hash is stored."""
+        if len(self.list_tokens(user_id)) >= MAX_TOKENS:
+            raise ValueError(f"You can have up to {MAX_TOKENS} tokens; revoke one first")
+        token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        name = (name or "token").strip()[:60] or "token"
+        tid = self._insert(
+            "INSERT INTO api_tokens (user_id, name, prefix, token_hash, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (user_id, name, token[:12], _hash_token(token), _now()),
+        )
+        return token, ApiToken(tid, name, token[:12], _now(), None)
+
+    def list_tokens(self, user_id: int) -> list[ApiToken]:
+        rows = self._q(
+            "SELECT id, name, prefix, created_at, last_used_at FROM api_tokens"
+            " WHERE user_id = ? AND revoked_at IS NULL ORDER BY id",
+            (user_id,),
+        )
+        return [ApiToken(**dict(r)) for r in rows]
+
+    def revoke_token(self, user_id: int, token_id: int) -> bool:
+        with self._lock, self._db:
+            cur = self._db.execute(
+                "UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?"
+                " AND revoked_at IS NULL",
+                (_now(), token_id, user_id),
+            )
+            return cur.rowcount == 1
+
+    def user_for_token(self, token: str) -> User | None:
+        if not token.startswith(TOKEN_PREFIX):
+            return None
+        rows = self._q(
+            "SELECT id, user_id FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL",
+            (_hash_token(token),),
+        )
+        if not rows:
+            return None
+        self._q("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", (_now(), rows[0]["id"]))
+        return self.get_user(rows[0]["user_id"])
 
     # --- consents ------------------------------------------------------------
 

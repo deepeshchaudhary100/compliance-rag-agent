@@ -92,3 +92,49 @@ def test_list_users(db):
     _user(db)
     _user(db, email="b@example.com", sub="2")
     assert len(db.list_users()) == 2
+
+
+# --- personal API tokens --------------------------------------------------------
+
+
+def test_token_is_shown_once_and_stored_hashed(tmp_path):
+    from cra.access.store import AccessStore
+
+    s = AccessStore(tmp_path / "a.db")
+    u = s.upsert_user("google", "1", "a@x.com", "A", None)
+    token, info = s.create_token(u.id, "laptop")
+    assert token.startswith("cra_") and len(token) > 40
+    assert info.prefix == token[:12]
+    raw = (tmp_path / "a.db").read_bytes()
+    assert token.encode() not in raw
+    assert s.user_for_token(token).id == u.id
+    assert [t.name for t in s.list_tokens(u.id)] == ["laptop"]
+    assert s.list_tokens(u.id)[0].last_used_at is not None
+
+
+def test_revoked_or_unknown_token_finds_nobody(tmp_path):
+    from cra.access.store import AccessStore
+
+    s = AccessStore(tmp_path / "a.db")
+    u = s.upsert_user("google", "1", "a@x.com", "A", None)
+    v = s.upsert_user("google", "2", "v@x.com", "V", None)
+    token, info = s.create_token(u.id, "ci")
+    assert s.revoke_token(v.id, info.id) is False  # only the owner can revoke
+    assert s.user_for_token(token) is not None
+    assert s.revoke_token(u.id, info.id) is True
+    assert s.user_for_token(token) is None
+    assert s.user_for_token("cra_nope") is None
+    assert s.user_for_token("") is None
+
+
+def test_token_limit_per_user(tmp_path):
+    import pytest
+
+    from cra.access.store import MAX_TOKENS, AccessStore
+
+    s = AccessStore(tmp_path / "a.db")
+    u = s.upsert_user("google", "1", "a@x.com", "A", None)
+    for i in range(MAX_TOKENS):
+        s.create_token(u.id, f"t{i}")
+    with pytest.raises(ValueError, match="tokens"):
+        s.create_token(u.id, "one more")
