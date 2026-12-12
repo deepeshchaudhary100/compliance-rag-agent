@@ -204,7 +204,8 @@ deploy/systemd/cra-health.timer:/etc/systemd/system/cra-health.timer \
 deploy/systemd/cra-backup.service:/etc/systemd/system/cra-backup.service \
 deploy/systemd/cra-backup.timer:/etc/systemd/system/cra-backup.timer \
 deploy/systemd/cra-cert.service:/etc/systemd/system/cra-cert.service \
-deploy/systemd/cra-cert.timer:/etc/systemd/system/cra-cert.timer"
+deploy/systemd/cra-cert.timer:/etc/systemd/system/cra-cert.timer \
+deploy/systemd/cra-deploy.path:/etc/systemd/system/cra-deploy.path"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -226,6 +227,7 @@ sync_config() {
   if [[ $units == 1 ]]; then
     systemctl daemon-reload
     systemctl enable --now cra-cert.timer >/dev/null 2>&1 || true
+    systemctl enable --now cra-deploy.path >/dev/null 2>&1 || true
   fi
 }
 

@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Admin pages (/admin, /admin/usage, /metrics) also need the owner signed in with
     # Google/GitHub (their 2FA), not just the password. Off only when no OAuth is set up.
     admin_owner_session: bool = True
+    # GitHub repository whose main-branch CI may trigger an immediate deploy through
+    # /api/deploy-hook (GitHub Actions OIDC, no secret). Empty turns the hook off.
+    deploy_repo: str = "deepeshchaudhary100/compliance-rag-agent"
     # Sign-in emails allowed to open admin pages (comma-separated). Empty: OWNER_EMAIL.
     # Separate because the mailbox that gets alerts need not be a Google/GitHub login.
     admin_emails: str = ""

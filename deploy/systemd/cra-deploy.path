@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy at once when CI asks (the app writes data/deploy-request)
+
+[Path]
+# /api/deploy-hook writes this file after checking a GitHub Actions OIDC token for main.
+# cra-update.timer still runs every 5 minutes as the fallback.
+PathModified=/opt/cra/data/deploy-request
+Unit=cra-update.service
+
+[Install]
+WantedBy=multi-user.target
