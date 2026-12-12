@@ -7,3 +7,10 @@ __pycache__/
 data/raw/
 data/index/
 .superpowers/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+.terraform.lock.hcl

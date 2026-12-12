@@ -138,11 +138,23 @@ Moves the secrets out of `/opt/cra/.env` into OCI Vault (Always Free); see [ADR 
 3. On the VM:
    ```bash
    curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/vault-setup.sh | sudo bash
-   sudo cra-vault-secrets push          # .env values -> Vault
-   sudo cra-vault-secrets status        # every secret should say "in vault"
-   sudo cra-vault-secrets strip         # fetch from Vault, then remove the secrets from .env
+   sudo /usr/local/bin/cra-vault-secrets push          # .env values -> Vault
+   sudo /usr/local/bin/cra-vault-secrets status        # every secret should say "in vault"
+   sudo /usr/local/bin/cra-vault-secrets strip         # fetch from Vault, then remove the secrets from .env
    cd /opt/cra && docker compose up -d --force-recreate app && curl -s localhost/healthz
    ```
 4. Delete the `cra-vault-bootstrap` policy. From then on the VM can only read `cra-*` secrets.
 
-Rotate a secret: add a new version in the Console (Identity & Security → Vault → cra-vault → Secrets), then `sudo cra-vault-secrets fetch --force && docker compose up -d`.
+Rotate a secret: add a new version in the Console (Identity & Security → Vault → cra-vault → Secrets), then `sudo /usr/local/bin/cra-vault-secrets fetch --force && docker compose up -d`.
+
+## Monitoring, alerts and backups
+
+Apply [`infra/oci`](../infra/oci/README.md) (Terraform, Always Free resources), then install the timers on the VM:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/ops-setup.sh | sudo bash
+```
+
+- `cra-health.timer` posts `health_up` (1/0) to OCI Monitoring every 5 minutes; alarms email you when it is 0 for 10 minutes or missing for 15.
+- `cra-backup.timer` uploads a consistent copy of the SQLite databases and the embedding cache to Object Storage daily at 03:15 IST; a lifecycle rule keeps 14 days. The VM can create but not delete backups.
+- `.github/workflows/uptime.yml` checks `https://rag.vexibit.com/healthz` from outside every 30 minutes; a failed run emails the repository owner.
