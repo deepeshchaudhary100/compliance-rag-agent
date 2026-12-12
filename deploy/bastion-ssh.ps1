@@ -121,7 +121,12 @@ function Invoke-Oci([string[]]$OciArgs) {
   Remove-Item $err -ErrorAction SilentlyContinue
   if ($Debug -and $msg) { Write-Host $msg -ForegroundColor DarkGray }
   if ($code -ne 0) { throw "oci $($OciArgs -join ' ') failed (exit $code):`n$msg" }
-  if ($out) { return ($out | Out-String | ConvertFrom-Json) }
+  # With --debug the CLI prints platform lines on stdout before the JSON: parse from
+  # the first line that starts the JSON document.
+  $text = ($out | Out-String)
+  $i = $text.IndexOf("{")
+  if ($i -lt 0) { return $null }
+  return ($text.Substring($i) | ConvertFrom-Json)
 }
 
 # --- reuse a session with at least 10 minutes left, or create one ----------------
@@ -147,6 +152,7 @@ if (-not $session) {
     "--session-ttl", "10800")
   Remove-Item $pub -ErrorAction SilentlyContinue
   $id = $created.data.id
+  if (-not $id) { throw "Bastion session create returned no session id." }
   for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Seconds 3
     $session = (Invoke-Oci @("bastion", "session", "get", "--session-id", $id)).data
