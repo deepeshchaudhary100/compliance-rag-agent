@@ -368,6 +368,45 @@ async function renderDocs() {
   }
 }
 
+async function renderTokens() {
+  const resp = await fetch("/api/tokens");
+  if (!resp.ok) return;
+  const list = $("#tokens-list");
+  list.replaceChildren();
+  for (const t of (await resp.json()).tokens) {
+    const li = el("li");
+    const used = t.last_used_at ? `last used ${t.last_used_at.slice(0, 10)}` : "never used";
+    li.append(el("span", {}, `${t.name} · ${t.prefix}… · ${used}`));
+    const del = el("button", { class: "secondary", type: "button" }, "Revoke");
+    del.addEventListener("click", async () => {
+      if (!confirm(`Revoke ${t.name}? Anything using it stops working.`)) return;
+      const r = await fetch(`/api/tokens/${t.id}`, { method: "DELETE" });
+      if (!r.ok) banner("error", await errorText(r));
+      renderTokens();
+    });
+    li.append(del);
+    list.append(li);
+  }
+}
+
+$("#token-btn").addEventListener("click", async () => {
+  const name = prompt("Name this token (for example: laptop, Claude Desktop)");
+  if (!name) return;
+  const r = await fetch("/api/tokens", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!r.ok) {
+    banner("error", await errorText(r));
+    return;
+  }
+  const data = await r.json();
+  const note = banner("info", "Copy this token now; it will not be shown again: ");
+  note.append(el("code", {}, data.token));
+  renderTokens();
+});
+
 $("#doc-input").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   event.target.value = "";
@@ -430,6 +469,7 @@ async function load() {
   if (approved) {
     setQuota(me.user.remaining);
     renderDocs();
+    renderTokens();
   }
   renderHealth();
 }

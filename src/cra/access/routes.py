@@ -39,6 +39,11 @@ def today():
 class Caller:
     kind: Literal["admin", "user", "anonymous"]
     user: User | None = None
+    via: Literal["session", "token", "basic", "none"] = "session"
+
+
+class TokenBody(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
 
 
 class AccessRequestBody(BaseModel):
@@ -99,17 +104,28 @@ def install(
         uid = request.session.get("uid")
         return get_access().get_user(uid) if isinstance(uid, int) else None
 
+    def approved(user: User, via: str) -> Caller:
+        if user.status != "approved":
+            raise HTTPException(403, STATUS_MESSAGES.get(user.status, "No access."))
+        if not get_access().has_consent(user.id, settings.terms_version):
+            raise HTTPException(403, "Sign in again to accept the updated Terms.")
+        return Caller("user", user, via)
+
     def resolve_caller(request: Request, admin_ok: bool, required: bool = True) -> Caller | None:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            # A personal API token carries no cookie, so there is no cross-site request to
+            # forge and the Origin check does not apply.
+            user = get_access().user_for_token(token.strip())
+            if user is None:
+                raise HTTPException(401, "Invalid or revoked API token.")
+            return approved(user, "token")
         check_origin(settings, request)
         if admin_ok:
-            return Caller("admin")
+            return Caller("admin", via="basic")
         user = session_user(request)
         if user is not None:
-            if user.status != "approved":
-                raise HTTPException(403, STATUS_MESSAGES.get(user.status, "No access."))
-            if not get_access().has_consent(user.id, settings.terms_version):
-                raise HTTPException(403, "Sign in again to accept the updated Terms.")
-            return Caller("user", user)
+            return approved(user, "session")
         if settings.allow_anonymous and not (
             settings.basic_auth_user and settings.basic_auth_password
         ):
@@ -221,6 +237,42 @@ def install(
         check_origin(settings, request)
         request.session.clear()
         return {"ok": True}
+
+    def session_owner(request: Request) -> User:
+        who = resolve_caller(request, admin_ok=False)
+        if who.via != "session":
+            raise HTTPException(403, "Manage API tokens from the website, signed in.")
+        return who.user
+
+    @app.get("/api/tokens")
+    def list_tokens(request: Request):
+        user = session_owner(request)
+        return {"tokens": [vars(t) for t in get_access().list_tokens(user.id)]}
+
+    @app.post("/api/tokens")
+    def create_token(request: Request, body: TokenBody):
+        user = session_owner(request)
+        try:
+            token, info = get_access().create_token(user.id, body.name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        get_access().log(
+            f"user:{user.id}",
+            "token_create",
+            f"{info.id}:{info.prefix}",
+            get_remote_address(request),
+        )
+        return {**vars(info), "token": token}
+
+    @app.delete("/api/tokens/{token_id}", status_code=204)
+    def revoke_token(request: Request, token_id: int):
+        user = session_owner(request)
+        if not get_access().revoke_token(user.id, token_id):
+            raise HTTPException(404, "No such token")
+        get_access().log(
+            f"user:{user.id}", "token_revoke", str(token_id), get_remote_address(request)
+        )
+        return HTMLResponse(status_code=204)
 
     @app.get("/api/me")
     def me(request: Request):
