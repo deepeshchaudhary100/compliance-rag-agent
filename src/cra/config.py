@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     gemini_last_resort_models: str = ""
     openai_compat_base_url: str = "https://api.groq.com/openai/v1"
     openai_compat_api_key: str | None = None
-    openai_compat_model: str = "qwen/qwen3.6-27b"
+    openai_compat_model: str = "openai/gpt-oss-120b"
     # Seconds to keep sending chat to the fallback after the primary fails.
     failover_cooldown_s: float = 300.0
     embed_model: str = "gemini-embedding-001"

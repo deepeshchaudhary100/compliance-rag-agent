@@ -246,4 +246,4 @@ def test_retired_model_404_is_unavailable_so_the_chain_moves_on():
 
 def test_default_fallback_model_is_a_current_groq_model():
     s = Settings(_env_file=None)
-    assert s.openai_compat_model == "qwen/qwen3.6-27b"
+    assert s.openai_compat_model == "openai/gpt-oss-120b"
