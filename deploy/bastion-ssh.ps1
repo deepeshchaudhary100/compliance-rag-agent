@@ -121,9 +121,12 @@ function Invoke-Oci([string[]]$OciArgs) {
   Remove-Item $err -ErrorAction SilentlyContinue
   if ($Debug -and $msg) { Write-Host $msg -ForegroundColor DarkGray }
   if ($code -ne 0) { throw "oci $($OciArgs -join ' ') failed (exit $code):`n$msg" }
-  # With --debug the CLI prints platform lines on stdout before the JSON: parse from
-  # the first line that starts the JSON document.
+  # With --debug the CLI prints debug lines on stdout (some contain { }) before the
+  # JSON. The JSON document starts on a line that is just "{": try each such line.
   $text = ($out | Out-String)
+  foreach ($m in [regex]::Matches($text, '(?m)^\{\s*$')) {
+    try { return ($text.Substring($m.Index) | ConvertFrom-Json -ErrorAction Stop) } catch { }
+  }
   $i = $text.IndexOf("{")
   if ($i -lt 0) { return $null }
   return ($text.Substring($i) | ConvertFrom-Json)
