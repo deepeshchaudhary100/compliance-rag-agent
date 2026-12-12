@@ -18,6 +18,6 @@ done
 systemctl daemon-reload
 systemctl enable --now cra-health.timer cra-backup.timer cra-cert.timer
 /usr/local/bin/cra-ops health
-(cd /opt/cra && docker compose up -d && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile)
-/usr/local/bin/cra-ops sync-cert
+(cd /opt/cra && docker compose up -d </dev/null && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null)
+/usr/local/bin/cra-ops sync-cert </dev/null
 echo "Installed. Test a backup now with: sudo /usr/local/bin/cra-ops backup"
