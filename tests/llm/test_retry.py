@@ -35,3 +35,25 @@ def test_non_retryable_propagates():
 
     with pytest.raises(ValueError):
         call_with_retry(fn, lambda e: isinstance(e, Busy), sleep=lambda s: None)
+
+
+def test_waits_as_long_as_the_provider_asks():
+    class Limited(Exception):
+        pass
+
+    calls, slept = [], []
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 2:
+            raise Limited()
+        return "ok"
+
+    out = call_with_retry(
+        fn,
+        lambda e: isinstance(e, Limited),
+        sleep=slept.append,
+        retry_after_of=lambda e: 12.0,
+    )
+    assert out == "ok"
+    assert slept == [12.0]  # the provider's reset time, not the 2 s backoff
