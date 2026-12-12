@@ -17,6 +17,8 @@ resource "oci_load_balancer_load_balancer" "web" {
   subnet_ids     = [data.oci_core_vnic.vm[0].subnet_id]
   is_private     = false
 
+  network_security_group_ids = [oci_core_network_security_group.lb[0].id]
+
   shape_details {
     minimum_bandwidth_in_mbps = 10
     maximum_bandwidth_in_mbps = 10

@@ -1,8 +1,7 @@
 # OCI WAF on the load balancer (Always Free: one WAF, 10M requests/month).
 # Enforced at once: a per-IP rate limit and a block on common scanner paths.
-# The OWASP-style protection rules start in CHECK mode (log only): they inspect request
-# bodies, and uploads (policies, snapshots) could trip them, so they are switched to
-# blocking after a week of clean logs.
+# The Recommended protection rules (SQL injection, XSS, ...) block on URL, query and
+# headers, and only log on request bodies, where uploads could trip them.
 
 data "oci_waf_protection_capabilities" "recommended" {
   count          = local.lb_on ? 1 : 0
@@ -83,9 +82,28 @@ resource "oci_waf_web_app_firewall_policy" "web" {
   request_protection {
     body_inspection_size_limit_in_bytes = 8192
 
+    # SQL injection, XSS and the rest of the Recommended set, on the URL, query and
+    # headers: blocked.
     rules {
       type                       = "PROTECTION"
-      name                       = "recommended-detect"
+      name                       = "recommended-block"
+      action_name                = var.waf_block_protections ? "block-403" : "log-only"
+      is_body_inspection_enabled = false
+
+      dynamic "protection_capabilities" {
+        for_each = data.oci_waf_protection_capabilities.recommended[0].protection_capability_collection[0].items
+        content {
+          key     = protection_capabilities.value.key
+          version = protection_capabilities.value.version
+        }
+      }
+    }
+
+    # The same rules on request bodies are logged only: uploaded policies and config
+    # snapshots legitimately contain text that looks like SQL or script.
+    rules {
+      type                       = "PROTECTION"
+      name                       = "recommended-body-detect"
       action_name                = "log-only"
       is_body_inspection_enabled = true
 

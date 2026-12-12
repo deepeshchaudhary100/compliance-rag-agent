@@ -69,8 +69,9 @@ out, the Console's instance console connection still works.
    `cra-tls` (the `cra-cert.timer` keeps it renewed).
 2. Set `enable_lb = true` and `tls_certificate_ocid` to that certificate, apply.
    Output `lb_public_ip` is the address to point `rag.vexibit.com` at.
-3. WAF: per-IP rate limit and scanner-path block are enforced; the Recommended
-   protection rules run in log-only mode first. Switch their action to `block-403`
-   after a week of clean logs.
-4. After the DNS change, restrict the VM's ports 80/443 to the subnet (`10.0.0.0/24`)
-   so all traffic goes through the WAF. Roll back by pointing DNS at the VM again.
+3. WAF: per-IP rate limit, scanner-path block, and the Recommended protection rules
+   (SQL injection, XSS, ...) block on URL/query/headers; on request bodies they only log.
+4. Origin lock: attach the `cra-vm` NSG (output `vm_nsg_id`) to the VM's VNIC, then
+   remove the security list's 0.0.0.0/0 rules for 80/443. Only the load balancer
+   (NSG `cra-lb`) can then reach Caddy; the VM's public IP no longer serves the site.
+   Roll back by re-adding those two security list rules.

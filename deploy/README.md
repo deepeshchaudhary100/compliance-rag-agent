@@ -166,8 +166,8 @@ After the index is ready (`curl -s localhost/healthz` shows `"index_ready": true
 ```bash
 cd /opt/cra
 curl -fsSLo deploy-run-eval.sh https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/run-eval.sh
-bash deploy-run-eval.sh          # one run per answer model, same judge; ~1-2 h on the free tiers
-cat data/eval/gemini.md data/eval/groq.md
+sudo bash deploy-run-eval.sh     # hybrid_rerank, model chain, Groq as judge
+cat data/eval/results.md
 ```
 
 Commit the better run as `eval/results.md` and `eval/results.json`; CI then gates every later change on `eval/thresholds.json`.

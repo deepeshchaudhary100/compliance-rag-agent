@@ -27,3 +27,8 @@ output "lb_public_ip" {
   description = "Point rag.vexibit.com (A record) here to put the WAF in front."
   value       = try([for ip in oci_load_balancer_load_balancer.web[0].ip_address_details : ip.ip_address if ip.is_public][0], null)
 }
+
+output "vm_nsg_id" {
+  description = "Attach to the VM's primary VNIC (Console: instance > Networking > NSGs)."
+  value       = try(oci_core_network_security_group.vm[0].id, null)
+}

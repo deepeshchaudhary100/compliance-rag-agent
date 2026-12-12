@@ -66,3 +66,9 @@ variable "waf_rate_limit_per_minute" {
   type        = number
   default     = 300
 }
+
+variable "waf_block_protections" {
+  description = "Block (403) requests that match the Recommended protection rules in URL, query or headers."
+  type        = bool
+  default     = true
+}
