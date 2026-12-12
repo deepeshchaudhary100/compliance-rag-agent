@@ -28,7 +28,8 @@ case "$*" in
   *"certs-mgmt certificate list"*)
     [[ -f "$FAKE_OS/.cert-id" ]] && cat "$FAKE_OS/.cert-id" || echo null ;;
   *"create-by-importing-config"*)
-    f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-create.json"; echo cert1 > "$FAKE_OS/.cert-id" ;;
+    f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-create.json"
+    echo cert1 > "$FAKE_OS/.cert-id" ;;
   *"update-certificate-by-importing-config-details"*)
     f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-update.json" ;;
   *) exit 3 ;;
