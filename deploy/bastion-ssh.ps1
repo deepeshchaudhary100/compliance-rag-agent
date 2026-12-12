@@ -22,12 +22,17 @@ param(
   [string]$User = "opc",
   [string]$Command = ""
 )
-$ErrorActionPreference = "Stop"
+# Native commands report through $LASTEXITCODE. In Windows PowerShell 5.1, "Stop" would
+# turn any stderr line (such as the CLI's Python deprecation warning) into a fatal error.
+$ErrorActionPreference = "Continue"
+$env:PYTHONWARNINGS = "ignore"
+$env:SUPPRESS_LABEL_WARNING = "True"
 
 if (-not (Get-Command oci -ErrorAction SilentlyContinue)) {
   throw "OCI CLI not found. Install it first (see deploy/README.md, 'SSH via Bastion')."
 }
 if (-not (Test-Path $Key)) { throw "SSH key not found: $Key" }
+if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) { throw "OpenSSH client not found." }
 
 # --- settings (OCIDs and private IPs are identifiers, not secrets) ----------------
 $conf = Join-Path $HOME ".oci\cra-bastion.json"
@@ -55,7 +60,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 function Invoke-Oci([string[]]$OciArgs) {
-  $out = & oci @OciArgs @auth
+  $out = & oci @OciArgs @auth 2>$null
   if ($LASTEXITCODE -ne 0) { throw "oci $($OciArgs -join ' ') failed." }
   if ($out) { return ($out | Out-String | ConvertFrom-Json) }
 }
