@@ -76,3 +76,59 @@ def test_offline_eval_runs_end_to_end(tmp_path):
     assert "| hybrid |" in report
     assert "4/4" in report  # every injection case still lists its findings
     assert "| dense | 100% | 100% |" in report  # answered, and judge marks claims supported
+
+
+def test_offline_eval_writes_numeric_json(tmp_path):
+    from cra.eval.run import main
+
+    out = tmp_path / "results.json"
+    assert main(["--offline", "--json-out", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert data["offline"] is True
+    assert 0.0 <= data["retrieval"]["hybrid"]["recall_at_5"] <= 1.0
+    assert data["answers"]["dense"]["faithfulness"] == 1.0
+    assert data["audit"]["injection_passed"] == data["audit"]["injection_total"] == 4
+
+
+# --- regression gate -------------------------------------------------------------------
+
+from scripts.eval_gate import check  # noqa: E402
+
+RESULTS = {
+    "retrieval": {"hybrid_rerank": {"recall_at_5": 0.84, "mrr": 0.70}},
+    "answers": {"hybrid_rerank": {"faithfulness": 0.90, "refuses_unanswerable": 0.75}},
+    "audit": {"detection_recall": 1.0, "injection_passed": 4, "injection_total": 4},
+}
+
+
+def test_gate_passes_when_all_thresholds_met():
+    thresholds = {"retrieval.hybrid_rerank.recall_at_5": 0.80, "audit.detection_recall": 1.0}
+    assert check(RESULTS, thresholds) == []
+
+
+def test_gate_reports_each_metric_below_threshold():
+    thresholds = {
+        "retrieval.hybrid_rerank.recall_at_5": 0.90,
+        "answers.hybrid_rerank.refuses_unanswerable": 0.80,
+        "answers.hybrid_rerank.faithfulness": 0.85,
+    }
+    failures = check(RESULTS, thresholds)
+    assert len(failures) == 2
+    assert any("recall_at_5" in f and "0.84" in f for f in failures)
+
+
+def test_gate_fails_on_missing_metric():
+    failures = check(RESULTS, {"answers.hybrid.faithfulness": 0.5})
+    assert failures and "missing" in failures[0]
+
+
+def test_gate_injection_pass_rate_is_derived():
+    bad = {**RESULTS, "audit": {"injection_passed": 3, "injection_total": 4}}
+    assert check(bad, {"audit.injection_pass_rate": 1.0})
+    assert check(RESULTS, {"audit.injection_pass_rate": 1.0}) == []
+
+
+def test_committed_threshold_files_parse():
+    for name in ("thresholds.json", "thresholds-offline.json"):
+        data = json.loads(Path("eval", name).read_text())
+        assert data and all(isinstance(v, int | float) for v in data.values())

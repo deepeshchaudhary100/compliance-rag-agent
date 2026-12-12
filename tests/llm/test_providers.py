@@ -174,3 +174,13 @@ def test_last_resort_models_come_after_the_fallback_provider():
         "gemini-3.5-flash-lite",
         "gemma-4-31b-it",
     ]
+
+
+def test_benchmark_mode_uses_exactly_one_model():
+    s = _s(
+        gemini_api_key="g",
+        openai_compat_api_key="k",
+        gemini_fallback_models="gemini-3.8-flash",
+        gemini_last_resort_models="gemma-4-31b-it",
+    )
+    assert isinstance(build_chat(s, "gemini", None), GeminiChat)

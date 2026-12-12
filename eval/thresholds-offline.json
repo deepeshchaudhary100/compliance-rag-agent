@@ -1,0 +1,8 @@
+{
+  "retrieval.hybrid.recall_at_5": 0.18,
+  "retrieval.hybrid.mrr": 0.16,
+  "audit.detection_recall": 1.0,
+  "audit.detection_precision": 1.0,
+  "audit.injection_pass_rate": 1.0,
+  "answers.hybrid.faithfulness": 1.0
+}

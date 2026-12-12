@@ -11,7 +11,8 @@ fetch:
 ingest:
 	$(PY) scripts/ingest.py
 eval:
-	$(PY) -m cra.eval.run --out eval/results.md
+	$(PY) -m cra.eval.run --out eval/results.md --json-out eval/results.json
+	$(PY) scripts/eval_gate.py eval/results.json eval/thresholds.json
 run:
 	$(PY) -m uvicorn cra.api.app:app --reload --port 8000
 .PHONY: install test lint fetch ingest eval run

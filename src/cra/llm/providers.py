@@ -31,14 +31,18 @@ def build_chat(
     provider: ChatProvider | None = None,
     fallback: ChatProvider | Literal["none"] | None | object = _UNSET,
 ) -> LLMClient:
-    """provider/fallback default to the settings; pass fallback=None for no fallback."""
+    """provider/fallback default to the settings; pass fallback=None for one model only.
+
+    With fallback=None (benchmarks) the extra Gemini models are left out too, so the eval
+    measures exactly one model.
+    """
     primary = provider or settings.chat_provider
     backup = settings.fallback_provider if fallback is _UNSET else fallback
     members: list[LLMClient] = [_single(settings, primary)]
     seen = {settings.chat_model} if primary == "gemini" else set()
 
     def add_gemini(models: list[str]) -> None:
-        if not settings.gemini_api_key and primary != "gemini":
+        if fallback is None or (not settings.gemini_api_key and primary != "gemini"):
             return
         for model in models:
             if model not in seen:
