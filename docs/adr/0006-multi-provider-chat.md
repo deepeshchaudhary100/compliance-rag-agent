@@ -23,3 +23,16 @@ Free tiers may log or use prompts, so only public standard text and the user's q
 
 ## Update 2026-12-11: ordered chain
 `FailoverChat` became `FallbackChain`, an ordered list with a cooldown per member: `CHAT_MODEL`, then each model in `GEMINI_FALLBACK_MODELS`, then `FALLBACK_PROVIDER`. Each Gemini model has its own free-tier limits, so a chain such as `gemini-4-hydrogen` → `gemini-3.8-flash` → Groq keeps answering when one model's quota is used up. A lower member answers only while every member above it is unavailable, so quality drops only when the alternative would be an error, and every answer's trace names the model that gave it. A daily-quota 429 skips the retry waits, and a 404 (retired model) counts as unavailable so the chain moves on. `GEMINI_LAST_RESORT_MODELS` come after the fallback provider, for when everything else is exhausted: lighter models (`gemini-3.5-flash-lite`) and Gemma. Gemma takes neither tools nor a system instruction on the Gemini API, so it gets the conversation as plain text and answers from general knowledge; in open mode such answers carry the "General answer" label. One API key per provider: the chain spreads load across models, not keys.
+
+## Update (December 2026): ordered chain with provider-timed cooldowns
+
+- `MODEL_CHAIN` lists the models best first (`gemini:` / `groq:` entries); it lives in
+  `docker-compose.yml`, so the order changes with a pull request, not on the VM.
+- A model that fails sits out until its provider says it is back: Gemini's `RetryInfo`
+  delay or the daily reset at midnight US Pacific, Groq's `retry-after` /
+  `x-ratelimit-reset-*` headers, six hours for a retired model (404); five minutes when the
+  provider gives no time. Waits over 30 seconds skip the retries and hand over at once.
+- Cooldowns are kept in `data/ops.db`, so the app, the example build and the eval share
+  them and a restart does not forget them. `/admin/usage` shows each model's status.
+- Groq retired `llama-3.3-70b-versatile` (404 since 2026-08-16); the chain now uses
+  `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` and `openai/gpt-oss-20b`.

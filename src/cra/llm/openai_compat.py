@@ -5,6 +5,7 @@ the dependency list stays short. Only the base URL, key and model change between
 """
 
 import json
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -16,6 +17,37 @@ from cra.llm.base import LLMResponse, LLMUnavailable, Message, ToolCall
 from cra.llm.retry import call_with_retry
 
 _RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
+
+
+RETIRED_MODEL_COOLDOWN_S = 6 * 3600
+_DURATION = re.compile(r"(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m(?!s))?(?:(\d+(?:\.\d+)?)s)?$")
+
+
+def _duration_s(value: str) -> float | None:
+    """'2m59.5s', '7.66s', '1h2m' or plain seconds -> seconds."""
+    value = value.strip()
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    m = _DURATION.match(value)
+    if not m or not any(m.groups()):
+        return None
+    h, mi, sec = (float(g) if g else 0.0 for g in m.groups())
+    return h * 3600 + mi * 60 + sec
+
+
+def groq_retry_after(exc: Exception) -> float | None:
+    """When an OpenAI-compatible provider (Groq) will answer again, from its headers."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return None
+    h = exc.response.headers
+    for name in ("retry-after", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+        if name in h:
+            secs = _duration_s(h[name])
+            if secs is not None:
+                return secs
+    return None
 
 
 def is_retryable(exc: Exception) -> bool:
@@ -78,10 +110,11 @@ class OpenAICompatChat:
         settings: Settings,
         http: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        model: str | None = None,
     ):
         self.base_url = settings.openai_compat_base_url.rstrip("/")
         self.api_key = settings.openai_compat_api_key
-        self.model = settings.openai_compat_model
+        self.model = model or settings.openai_compat_model
         self._http = http
         self._sleep = sleep
 
@@ -111,13 +144,19 @@ class OpenAICompatChat:
         if tools:
             body["tools"] = [{"type": "function", "function": t} for t in tools]
         try:
-            data = call_with_retry(lambda: self._post(body), is_retryable, sleep=self._sleep)
+            data = call_with_retry(
+                lambda: self._post(body),
+                is_retryable,
+                sleep=self._sleep,
+                retry_after_of=groq_retry_after,
+            )
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 # Retired or unknown model (Groq shuts models down): unavailable, so a
                 # fallback chain moves on instead of the run failing.
                 raise LLMUnavailable(
-                    f"model {self.model} is not available: {exc.response.text[:300]}"
+                    f"model {self.model} is not available: {exc.response.text[:300]}",
+                    retry_after=RETIRED_MODEL_COOLDOWN_S,
                 ) from exc
             raise
 

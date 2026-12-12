@@ -377,10 +377,33 @@ def create_app(
             f"<tr><td>{esc(r['day'])}</td><td>{esc(r['outcome'])}</td><td>{r['count']}</td></tr>"
             for r in get_ledger().outcomes(day)
         )
+        from cra.ops.store import CooldownStore
+
+        chain_rows = []
+        cooling = {r["model"]: r for r in CooldownStore(settings.data_dir / "ops.db").status()}
+        order = [f"{p}:{m}" for p, m in settings.model_chain_list] or list(cooling)
+        for i, label in enumerate(order, start=1):
+            c = cooling.get(label)
+            if c and c["active"]:
+                mins = c["seconds_left"] // 60
+                state = f"sitting out, back in {mins // 60} h {mins % 60} min"
+                why = esc(c["reason"] or "")
+            else:
+                state, why = "available", ""
+            chain_rows.append(
+                f"<tr><td>{i}</td><td>{esc(label)}</td><td>{state}</td><td><small>{why}</small>"
+                "</td></tr>"
+            )
+        chain = "".join(chain_rows)
         body = (
             "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
             "<link rel='stylesheet' href='/static/styles.css'></head><body class='page'>"
-            "<p><a href='/admin'>← Admin</a></p><h1>Usage, last 14 days</h1>"
+            "<p><a href='/admin'>← Admin</a></p>"
+            "<h1>Model chain</h1><p>Best first. A model that hits a limit sits out until its "
+            "provider says it is back (retry delay, rate-limit reset or the daily reset), "
+            "then is used again by itself.</p><table><thead><tr><th>#</th><th>Model</th>"
+            f"<th>Status</th><th>Last reason</th></tr></thead><tbody>{chain}</tbody></table>"
+            "<h1>Usage, last 14 days</h1>"
             "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"
             "<th>Input tokens</th><th>Output tokens</th><th>Cost (if priced)</th></tr></thead>"
             f"<tbody>{usage}</tbody></table>"

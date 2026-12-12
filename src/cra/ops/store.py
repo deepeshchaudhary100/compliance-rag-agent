@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS llm_usage (
   output_tokens INTEGER NOT NULL,
   PRIMARY KEY (day, model)
 );
+CREATE TABLE IF NOT EXISTS model_cooldowns (
+  model TEXT PRIMARY KEY,
+  until REAL NOT NULL,
+  reason TEXT,
+  updated REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chat_outcomes (
   day TEXT NOT NULL,
   outcome TEXT NOT NULL,
@@ -199,3 +205,49 @@ class MeteredLLM:
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+
+class CooldownStore:
+    """Which models are sitting out and until when (wall clock), shared by every process.
+
+    The database opens on first use, so building a chain that never fails touches nothing.
+    """
+
+    def __init__(self, path: Path, now: Callable[[], float] = time.time):
+        self._path = Path(path)
+        self._now = now
+        self._db: _Db | None = None
+
+    def _q(self, sql: str, args: tuple = ()):
+        if self._db is None:
+            self._db = _Db(self._path)
+        return self._db.q(sql, args)
+
+    def set(self, model: str, until: float, reason: str) -> None:
+        self._q(
+            "INSERT INTO model_cooldowns (model, until, reason, updated) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (model) DO UPDATE SET until = excluded.until,"
+            " reason = excluded.reason, updated = excluded.updated",
+            (model, until, reason, self._now()),
+        )
+
+    def active(self) -> dict[str, float]:
+        if self._db is None and not self._path.exists():
+            return {}
+        rows = self._q("SELECT model, until FROM model_cooldowns WHERE until > ?", (self._now(),))
+        return {r["model"]: r["until"] for r in rows}
+
+    def status(self) -> list[dict]:
+        if self._db is None and not self._path.exists():
+            return []
+        now = self._now()
+        return [
+            {
+                "model": r["model"],
+                "until": r["until"],
+                "seconds_left": max(0, int(r["until"] - now)),
+                "reason": r["reason"],
+                "active": r["until"] > now,
+            }
+            for r in self._q("SELECT * FROM model_cooldowns ORDER BY until DESC")
+        ]

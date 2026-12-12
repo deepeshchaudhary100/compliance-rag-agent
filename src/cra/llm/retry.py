@@ -16,6 +16,7 @@ def call_with_retry[T](
     base_delay: float = 2.0,
     sleep: Callable[[float], None] = time.sleep,
     give_up: Callable[[Exception], bool] = lambda exc: False,
+    retry_after_of: Callable[[Exception], float | None] = lambda exc: None,
 ) -> T:
     """Run fn; on a retryable error wait 2s, 4s, ... and retry. Raise LLMUnavailable at the end.
 
@@ -28,7 +29,10 @@ def call_with_retry[T](
         except Exception as exc:
             if not is_retryable(exc):
                 raise
-            if attempt == attempts - 1 or give_up(exc):
-                raise LLMUnavailable(str(exc)) from exc
+            wait = retry_after_of(exc)
+            # A provider that says "come back in more than 30 s" will not answer within
+            # the retry window: hand over to the next model at once.
+            if attempt == attempts - 1 or give_up(exc) or (wait is not None and wait > 30):
+                raise LLMUnavailable(str(exc), retry_after=wait) from exc
             sleep(base_delay * 2**attempt)
     raise AssertionError("unreachable")

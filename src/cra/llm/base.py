@@ -5,7 +5,15 @@ from typing import Any, Literal, Protocol
 
 
 class LLMUnavailable(Exception):
-    """The model provider is rate-limiting, timing out or unreachable."""
+    """The model provider is rate-limiting, timing out or unreachable.
+
+    retry_after: seconds until the provider says it will answer again (its retry delay,
+    rate-limit reset or daily quota reset), when it says so; None means unknown.
+    """
+
+    def __init__(self, message: str = "", retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
