@@ -1,0 +1,18 @@
+[Unit]
+Description=At boot: fetch the app's secrets from OCI Vault, then start the app with them
+# /run is RAM, so /run/cra/secrets.env is gone after a reboot and Docker would start the
+# app without its API keys. This fetches them (retrying while the network comes up) and
+# recreates the app container so it reads them.
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/cra
+ExecStart=/bin/sh -c 'for i in $(seq 1 30); do /usr/local/bin/cra-vault-secrets fetch --force && exit 0; echo "vault not reachable yet ($i/30)"; sleep 10; done; exit 1'
+ExecStart=/usr/bin/docker compose up -d --force-recreate app
+
+[Install]
+WantedBy=multi-user.target
