@@ -51,6 +51,35 @@ if (Test-Path $conf) {
   $cfg | ConvertTo-Json | Set-Content $conf
 }
 
+# --- fast path: a cached Bastion session with time left needs no OCI CLI at all ----
+# Each `oci` call starts Python (several seconds on Windows) and validate + list made
+# every command slow. SSH through Bastion only needs the session id and the SSH key.
+$cache = Join-Path $HOME ".oci\cra-bastion-session.json"
+$ssh = (Get-Command ssh).Source
+
+# Builds ssh arguments only. ssh itself runs at script level: inside a function its
+# output would become the function's return value and lose the terminal.
+function Get-SshArgs([string]$SessionId) {
+  $bastionHost = "$SessionId@host.bastion.$Region.oci.oraclecloud.com"
+  $proxy = "`"$ssh`" -i `"$Key`" -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $bastionHost"
+  $a = @("-i", $Key, "-o", "ProxyCommand=$proxy", "-o", "ServerAliveInterval=30",
+    "-o", "ConnectTimeout=20", "$User@$($cfg.target_ip)")
+  if ($Command) { $a += $Command }
+  return ,$a
+}
+
+if (Test-Path $cache) {
+  $c = Get-Content $cache -Raw | ConvertFrom-Json
+  if ($c.target_ip -eq $cfg.target_ip -and
+      ([DateTimeOffset]::Parse($c.expires) - [DateTimeOffset]::UtcNow).TotalMinutes -gt 10) {
+    $sshArgs = Get-SshArgs $c.id
+    & $ssh @sshArgs
+    if ($LASTEXITCODE -ne 255) { exit $LASTEXITCODE }
+    Write-Host "Cached Bastion session did not answer; checking with OCI..."
+  }
+  Remove-Item $cache -ErrorAction SilentlyContinue
+}
+
 # --- OCI sign-in: short-lived token, refreshed or renewed when needed -------------
 $auth = @("--auth", "security_token", "--profile", $OciProfile, "--region", $Region)
 & oci session validate --profile $OciProfile 2>$null | Out-Null
@@ -100,13 +129,11 @@ if (-not $session) {
   if ($session."lifecycle-state" -ne "ACTIVE") { throw "Session did not become active in time." }
 }
 
-# --- connect -------------------------------------------------------------------------
-$ssh = (Get-Command ssh).Source
-$bastionHost = "$($session.id)@host.bastion.$Region.oci.oraclecloud.com"
-$proxy = "`"$ssh`" -i `"$Key`" -o StrictHostKeyChecking=accept-new -W %h:%p -p 22 $bastionHost"
-$sshArgs = @("-i", $Key, "-o", "ProxyCommand=$proxy", "-o", "ServerAliveInterval=30",
-  "-o", "ConnectTimeout=20", "$User@$($cfg.target_ip)")
-if ($Command) { $sshArgs += $Command }
+# --- remember the session for the fast path, then connect ---------------------------
+$expires = [DateTimeOffset]::Parse($session."time-created").AddSeconds($session."session-ttl-in-seconds")
+[pscustomobject]@{ id = $session.id; target_ip = $cfg.target_ip; expires = $expires.ToString("o") } |
+  ConvertTo-Json | Set-Content $cache
+$sshArgs = Get-SshArgs $session.id
 # A new session can take a little while after ACTIVE before it forwards; retry on
 # ssh's connection-failure code (255) only.
 for ($try = 1; $try -le 4; $try++) {
