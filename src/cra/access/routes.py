@@ -52,10 +52,19 @@ class AccessRequestBody(BaseModel):
     purpose: str = Field(min_length=20, max_length=500)
 
 
+EXPIRED_LINK_HTML = (
+    "<p>The request is still waiting. Decide it on the <a href='/admin'>admin page</a>.</p>"
+)
+
+
 def check_origin(settings: Settings, request: Request) -> None:
     """Refuse browser POSTs from other sites (cookies are SameSite=Lax as a second layer)."""
     origin = request.headers.get("origin")
-    if settings.public_url and origin and origin.rstrip("/") != settings.public_url.rstrip("/"):
+    if not settings.public_url or not origin:
+        return
+    if origin == "null" and request.headers.get("sec-fetch-site") == "same-origin":
+        return  # same-origin form under a strict Referrer-Policy; the browser vouches for it
+    if origin.rstrip("/") != settings.public_url.rstrip("/"):
         raise HTTPException(403, "Cross-site request refused.")
 
 
@@ -289,6 +298,9 @@ def install(
                 access.used_today(user.id, today()),
                 access.has_consent(user.id, settings.terms_version),
             )
+            if user.status == "rejected":
+                allowed, after = access.reapply_window(user.id)
+                payload["user"]["reapply"] = {"allowed": allowed, "after": after}
         return payload
 
     @app.post("/api/access-request")
@@ -297,9 +309,18 @@ def install(
         user = session_user(request)
         if user is None:
             raise HTTPException(401, "Sign in first.")
-        if user.status != "new":
-            raise HTTPException(409, STATUS_MESSAGES.get(user.status, "Already approved."))
         access = get_access()
+        if user.status == "rejected":
+            allowed, after = access.reapply_window(user.id)
+            if not allowed:
+                msg = (
+                    f"You can request again after {after}."
+                    if after
+                    else ("No more requests are possible for this account.")
+                )
+                raise HTTPException(409, msg)
+        elif user.status != "new":
+            raise HTTPException(409, STATUS_MESSAGES.get(user.status, "Already approved."))
         rid = access.create_request(
             user.id, body.company.strip(), body.role.strip(), body.purpose.strip()
         )
@@ -324,7 +345,7 @@ def install(
     def decide_confirm(request: Request, token: str = ""):
         parsed = read_token(secret, token)
         if parsed is None:
-            return _page("Link expired or invalid", "<p>Use the admin page instead.</p>", 400)
+            return _page("Link expired or invalid", EXPIRED_LINK_HTML, 400)
         rid, action = parsed
         access = get_access()
         req = access.get_request(rid)
@@ -346,7 +367,7 @@ def install(
         check_origin(settings, request)
         parsed = read_token(secret, token)
         if parsed is None:
-            return _page("Link expired or invalid", "<p>Use the admin page instead.</p>", 400)
+            return _page("Link expired or invalid", EXPIRED_LINK_HTML, 400)
         rid, action = parsed
         if decide(request, rid, action, "email") is None:
             return _page("Already decided", "<p>This request was already decided.</p>")
