@@ -98,11 +98,13 @@ if (Test-Path $cache) {
 # --- OCI sign-in: short-lived token, refreshed or renewed when needed -------------
 $auth = @("--auth", "security_token", "--profile", $OciProfile, "--region", $Region)
 Step "Checking the OCI CLI sign-in (profile $OciProfile)..."
-$v = & oci session validate --profile $OciProfile @net 2>&1
+# An expired token makes `validate` ask "re-authenticate? [Y/n]" on stdin; with its
+# output captured that prompt was invisible and the script hung. Answer "n" for it.
+$v = "n" | & oci session validate --profile $OciProfile @net 2>&1
 if ($LASTEXITCODE -ne 0) {
   Write-Host ($v | Out-String).Trim() -ForegroundColor Yellow
   Step "Sign-in expired; refreshing the token..."
-  $r = & oci session refresh --profile $OciProfile @net 2>&1
+  $r = "n" | & oci session refresh --profile $OciProfile @net 2>&1
   if ($LASTEXITCODE -ne 0) {
     Write-Host ($r | Out-String).Trim() -ForegroundColor Yellow
     Write-Host "Opening the browser to sign in to OCI..."
