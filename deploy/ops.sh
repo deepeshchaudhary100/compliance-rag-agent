@@ -207,7 +207,9 @@ deploy/systemd/cra-backup.timer:/etc/systemd/system/cra-backup.timer \
 deploy/systemd/cra-cert.service:/etc/systemd/system/cra-cert.service \
 deploy/systemd/cra-cert.timer:/etc/systemd/system/cra-cert.timer \
 deploy/systemd/cra-deploy.path:/etc/systemd/system/cra-deploy.path \
-deploy/systemd/cra-boot.service:/etc/systemd/system/cra-boot.service"
+deploy/systemd/cra-boot.service:/etc/systemd/system/cra-boot.service \
+deploy/systemd/cra-eval.service:/etc/systemd/system/cra-eval.service \
+deploy/systemd/cra-eval.timer:/etc/systemd/system/cra-eval.timer"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -226,10 +228,16 @@ sync_config() {
     [[ $dst == /etc/systemd/system/* ]] && units=1
     [[ $dst == "$APP_DIR/Caddyfile" ]] && touch "$STATE/caddy-changed"
   done
+  # An eval container whose run was killed keeps spending quota: remove it when no
+  # eval holds the lock.
+  if [[ -f $APP_DIR/run-eval.sh ]] && flock -n /run/cra-eval.lock true 2>/dev/null; then
+    bash "$APP_DIR/run-eval.sh" --cleanup || true
+  fi
   if [[ $units == 1 ]]; then
     systemctl daemon-reload
     systemctl enable --now cra-cert.timer >/dev/null 2>&1 || true
     systemctl enable --now cra-deploy.path >/dev/null 2>&1 || true
+    systemctl enable --now cra-eval.timer >/dev/null 2>&1 || true
     # Next boot only: starting it here would restart the app on every config sync.
     systemctl enable cra-boot.service >/dev/null 2>&1 || true
   fi

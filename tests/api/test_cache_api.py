@@ -123,3 +123,16 @@ def test_usage_page_shows_model_chain_status(env, tmp_path):
     page = admin.get("/admin/usage").text
     assert "Model chain" in page and "gemini:m1" in page
     assert "sitting out, back in 1 h" in page and "429 per day" in page
+
+
+def test_usage_page_shows_the_latest_eval(env, tmp_path):
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    assert "No eval results yet" in admin.get("/admin/usage").text
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "results.md").write_text("# Eval results\n| recall@5 | <b>90%</b> |")
+    (tmp_path / "eval" / "run-requested").touch()
+    page = admin.get("/admin/usage").text
+    assert "Latest eval" in page and "recall@5" in page
+    assert "&lt;b&gt;90%&lt;/b&gt;" in page  # shown as text, not HTML
+    assert "queued for the next run" in page

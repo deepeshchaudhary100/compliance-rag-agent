@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the eval if one is due (no results, BM25-only results, a week old, or requested)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=6h
+ExecStartPre=/bin/bash /opt/cra/run-eval.sh --cleanup
+ExecStart=/bin/bash /opt/cra/run-eval.sh --if-due
+ExecStopPost=/bin/bash /opt/cra/run-eval.sh --cleanup

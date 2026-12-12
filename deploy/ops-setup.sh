@@ -11,12 +11,14 @@ chmod 755 /usr/local/bin/cra-ops
 curl -fsSLo /usr/local/bin/cra-vault-secrets "$REPO_RAW/deploy/vault-secrets.sh"
 chmod 755 /usr/local/bin/cra-vault-secrets
 for f in docker-compose.yml Caddyfile; do curl -fsSLo "/opt/cra/$f" "$REPO_RAW/$f"; done
+curl -fsSLo /opt/cra/run-eval.sh "$REPO_RAW/deploy/run-eval.sh"
 for unit in cra-health.service cra-health.timer cra-backup.service cra-backup.timer \
-  cra-cert.service cra-cert.timer cra-update.service cra-deploy.path cra-boot.service; do
+  cra-cert.service cra-cert.timer cra-update.service cra-deploy.path cra-boot.service \
+  cra-eval.service cra-eval.timer; do
   curl -fsSLo "/etc/systemd/system/$unit" "$REPO_RAW/deploy/systemd/$unit"
 done
 systemctl daemon-reload
-systemctl enable --now cra-health.timer cra-backup.timer cra-cert.timer cra-deploy.path
+systemctl enable --now cra-health.timer cra-backup.timer cra-cert.timer cra-deploy.path cra-eval.timer
 systemctl enable cra-boot.service  # secrets before the app after every reboot
 /usr/local/bin/cra-ops health
 (cd /opt/cra && docker compose up -d </dev/null && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null)
