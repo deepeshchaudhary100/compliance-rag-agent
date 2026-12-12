@@ -71,6 +71,7 @@ def create_app(
     mailer=None,
     oauth=None,
     doc_store=None,
+    deploy_oidc=None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging()
@@ -317,6 +318,40 @@ def create_app(
             get_access().add_usage(quota_user.id, day)
             remaining = quota_user.remaining(used + 1)
         return {**result, "request_id": rid, "remaining": remaining, "cached": False}
+
+    @app.post("/api/deploy-hook", include_in_schema=False, status_code=202)
+    def deploy_hook(request: Request):
+        """CI on main says a new image is pushed; the VM's cra-deploy.path pulls it now."""
+        nonlocal deploy_oidc
+        if not settings.deploy_repo or not settings.public_url:
+            raise HTTPException(404)
+        scheme, _, tok = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not tok:
+            raise HTTPException(401, "GitHub Actions OIDC token required")
+        if deploy_oidc is None:
+            from cra.ops.deploy_hook import GitHubOIDC
+
+            deploy_oidc = GitHubOIDC()
+        try:
+            claims = deploy_oidc.verify(
+                tok,
+                audience=settings.public_url.rstrip("/"),
+                repository=settings.deploy_repo,
+                ref="refs/heads/main",
+            )
+        except ValueError as exc:
+            log.warning("deploy_hook_refused", error=str(exc)[:200])
+            raise HTTPException(403, "Token not accepted") from exc
+        path = settings.data_dir / "deploy-request"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps(
+                {"sha": claims.get("sha"), "run_id": claims.get("run_id"), "at": time.time()}
+            )
+        )
+        tmp.replace(path)
+        log.info("deploy_requested", sha=claims.get("sha"), run_id=claims.get("run_id"))
+        return {"status": "deploy requested", "sha": claims.get("sha")}
 
     @app.get("/metrics", include_in_schema=False)
     def metrics(_: Annotated[None, Depends(require_admin)]):

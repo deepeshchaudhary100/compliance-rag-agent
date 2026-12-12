@@ -90,7 +90,7 @@ The report lands in the mounted data folder. Commit it to `eval/results.md` in t
 
 ## Updating and rollback
 
-Merges to `main` reach the VM within about 5 minutes through `cra-update.timer`. Check it with `systemctl list-timers cra-update.timer` and `journalctl -u cra-update.service`.
+Merges to `main` reach the VM right after CI pushes the image: the last CI step sends a GitHub Actions OIDC token to `/api/deploy-hook`, the app checks it (GitHub's signature, this repository, `main`, a push) and writes `data/deploy-request`, and `cra-deploy.path` starts `cra-update.service`. No deploy secret exists anywhere. `cra-update.timer` still checks every 5 minutes as the fallback. Check it with `systemctl list-timers cra-update.timer` and `journalctl -u cra-update.service`.
 
 To roll back, set `IMAGE_TAG=<older commit sha>` in `/opt/cra/.env`, then run `docker compose up -d`. Remove the line to follow `latest` again.
 
