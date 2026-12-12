@@ -13,6 +13,7 @@ lifecycle rule, and two IAM policies.
 | `cra-backups` bucket | daily `.tar.gz` of the SQLite databases and the embedding cache |
 | `cra-objectstorage-lifecycle` policy | lets Object Storage delete backups after 14 days |
 | `cra-vm-runtime` policy | the VM may post `cra_app` metrics and create/read (not delete) backups |
+| `craBastion` (if `instance_ocid` is set) | SSH through OCI Bastion, so port 22 can be closed to the internet |
 
 Not managed here (they already exist): the VM, the `cra-a1-launcher` dynamic group,
 `cra-vault`, its key and the `cra-vault-read` policy. Delete the temporary
@@ -43,3 +44,21 @@ docker compose up -d app
 ```
 
 Restore drills are worth doing once: a backup that has never been restored is a hope.
+
+## SSH via Bastion
+
+1. Console → Identity & Security → Bastion → `craBastion` → Create session →
+   **SSH port forwarding session**, target IP = the VM's private IP (`vm_private_ip`
+   output), port 22, and paste your **public** key (`ssh-keygen -y -f cra-vm.key`).
+2. Copy the session's SSH command, or use (PowerShell, one line):
+
+   ```powershell
+   ssh -i $HOME\.ssh\cra-vm.key -o ProxyCommand="ssh -i $HOME\.ssh\cra-vm.key -W %h:%p -p 22 <SESSION_OCID>@host.bastion.ap-hyderabad-1.oci.oraclecloud.com" opc@<VM_PRIVATE_IP>
+   ```
+
+3. Once that works, change the VM subnet's security list rule for TCP 22 from
+   `0.0.0.0/0` to `<bastion_private_ip>/32`. Direct SSH from the internet then stops;
+   the web ports (80/443) are unchanged.
+
+Sessions last up to 3 hours; create a new one when it expires. If you are ever locked
+out, the Console's instance console connection still works.
