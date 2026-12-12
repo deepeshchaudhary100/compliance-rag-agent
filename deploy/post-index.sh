@@ -8,11 +8,19 @@ set -euo pipefail
 REPO_RAW=https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main
 cd /opt/cra
 
-if ! curl -fsS --max-time 10 --resolve "$(sed -n 's/^DOMAIN=//p' .env | tail -1):443:127.0.0.1" \
-    "https://$(sed -n 's/^DOMAIN=//p' .env | tail -1)/healthz" | grep -q '"index_ready":true'; then
-  echo "Index is not ready yet; run this again when /healthz shows index_ready: true." >&2
-  exit 1
-fi
+# The app may be restarting after a deploy: wait up to 3 minutes for it.
+domain=$(sed -n 's/^DOMAIN=//p' .env | tail -1)
+for i in $(seq 1 18); do
+  if curl -fsS --max-time 10 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" \
+      | grep -q '"index_ready":true'; then
+    break
+  fi
+  if [[ $i == 18 ]]; then
+    echo "Index is not ready (or the app is down); run this again when /healthz shows index_ready: true." >&2
+    exit 1
+  fi
+  echo "waiting for the app ($i/18)..."; sleep 10
+done
 
 # 1. Scheduled ingests: systemd timers (including transient run-*.timer from systemd-run)
 #    and cron lines that run scripts/ingest.py.
