@@ -72,3 +72,9 @@ variable "waf_block_protections" {
   type        = bool
   default     = true
 }
+
+variable "waf_extra_sqli_keys" {
+  description = "Extra WAF protection capability keys for SQL injection on URL/query/headers. Empty list turns them off."
+  type        = list(string)
+  default     = ["942100", "942190", "942260", "942270", "942360"]
+}
