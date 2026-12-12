@@ -104,6 +104,10 @@ resource "oci_waf_web_app_firewall_policy" "web" {
     rules {
       type                       = "PROTECTION"
       name                       = "recommended-block"
+      # OAuth callbacks carry Google's scope URLs in the query, which the SQLi/XSS rules
+      # read as an attack; the app checks the signed state itself on these paths.
+      condition_language         = "JMESPATH"
+      condition                  = "!starts_with(http.request.url.path, '/auth/')"
       action_name                = var.waf_block_protections ? "block-403" : "log-only"
       is_body_inspection_enabled = false
 
@@ -122,6 +126,10 @@ resource "oci_waf_web_app_firewall_policy" "web" {
       content {
         type                       = "PROTECTION"
         name                       = "sqli-extra-block"
+        # OAuth callbacks carry Google's scope URLs in the query, which the SQLi/XSS rules
+        # read as an attack; the app checks the signed state itself on these paths.
+        condition_language         = "JMESPATH"
+        condition                  = "!starts_with(http.request.url.path, '/auth/')"
         action_name                = var.waf_block_protections ? "block-403" : "log-only"
         is_body_inspection_enabled = false
 
