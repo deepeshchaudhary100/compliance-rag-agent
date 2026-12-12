@@ -24,7 +24,7 @@ def test_defaults_are_gemini_primary_with_openai_compat_fallback(monkeypatch):
     assert s.chat_provider == "gemini"
     assert s.fallback_provider == "openai_compat"
     assert s.openai_compat_base_url == "https://api.groq.com/openai/v1"
-    assert s.openai_compat_model == "llama-3.3-70b-versatile"
+    assert s.openai_compat_model == "qwen/qwen3.6-27b"
     assert s.chat_model == "gemini-3.8-flash"
 
 
@@ -141,7 +141,7 @@ def test_gemini_fallback_models_build_a_chain_before_groq():
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
-        "llama-3.3-70b-versatile",
+        "qwen/qwen3.6-27b",
     ]
 
 
@@ -170,7 +170,7 @@ def test_last_resort_models_come_after_the_fallback_provider():
     assert [m.model for m in chat.members] == [
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "llama-3.3-70b-versatile",
+        "qwen/qwen3.6-27b",
         "gemini-3.5-flash-lite",
         "gemma-4-31b-it",
     ]
