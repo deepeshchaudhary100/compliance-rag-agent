@@ -36,7 +36,8 @@ def test_eval_units_are_synced_and_the_timer_enabled():
     ops = (ROOT / "deploy/ops.sh").read_text()
     assert "deploy/systemd/cra-eval.service:/etc/systemd/system/cra-eval.service" in ops
     assert "deploy/systemd/cra-eval.timer:/etc/systemd/system/cra-eval.timer" in ops
-    assert "enable --now cra-eval.timer" in ops
+    assert "cra-eval.timer" in ops[ops.index("ensure_units() {") :]
+    assert 'enable --now "$u"' in ops
     assert "cra-eval.timer" in (ROOT / "deploy/ops-setup.sh").read_text()
 
 
@@ -123,3 +124,13 @@ def test_service_builds_examples_before_the_eval():
     raw = (ROOT / "deploy/systemd/cra-eval.service").read_text()
     # examples first: they need the top model's small daily quota while it is fresh
     assert raw.index("--examples-if-due") < raw.index("--if-due\n")
+
+
+def test_sync_enables_timers_every_run_not_only_when_a_unit_changed():
+    """A unit installed by an older cra-ops (or enabled by hand and then disabled) must
+    still end up enabled: sync-config checks every run."""
+    ops = (ROOT / "deploy/ops.sh").read_text()
+    body = ops[ops.index("sync_config() {") : ops.index("reload_caddy() {")]
+    tail = body[body.index("ensure_units") :]
+    assert "if [[ $units == 1 ]]" not in tail.split("\n")[0]
+    assert "ensure_units" in body.split("done", 1)[1]

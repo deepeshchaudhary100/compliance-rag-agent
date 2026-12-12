@@ -236,13 +236,23 @@ sync_config() {
   if [[ -f $APP_DIR/run-eval.sh ]] && flock -n /run/cra-eval.lock true 2>/dev/null; then
     bash "$APP_DIR/run-eval.sh" --cleanup || true
   fi
-  if [[ $units == 1 ]]; then
-    systemctl daemon-reload
-    systemctl enable --now cra-cert.timer >/dev/null 2>&1 || true
-    systemctl enable --now cra-deploy.path >/dev/null 2>&1 || true
-    systemctl enable --now cra-eval.timer >/dev/null 2>&1 || true
-    # Next boot only: starting it here would restart the app on every config sync.
-    systemctl enable cra-boot.service >/dev/null 2>&1 || true
+  [[ $units == 1 ]] && systemctl daemon-reload
+  ensure_units
+}
+
+# Every sync, not only when a unit file changed: a unit installed by an older cra-ops,
+# or disabled by hand, still ends up enabled.
+ensure_units() {
+  local u
+  for u in cra-cert.timer cra-deploy.path cra-eval.timer; do
+    [[ -f /etc/systemd/system/$u ]] || continue
+    systemctl is-enabled --quiet "$u" 2>/dev/null && systemctl is-active --quiet "$u" && continue
+    systemctl enable --now "$u" >/dev/null 2>&1 && log "enabled $u" || true
+  done
+  # Next boot only: starting it here would restart the app on every config sync.
+  if [[ -f /etc/systemd/system/cra-boot.service ]] &&
+    ! systemctl is-enabled --quiet cra-boot.service 2>/dev/null; then
+    systemctl enable cra-boot.service >/dev/null 2>&1 && log "enabled cra-boot.service" || true
   fi
 }
 
