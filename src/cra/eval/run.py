@@ -90,6 +90,20 @@ def build_offline_store(tmp: Path) -> IndexStore:
     return store
 
 
+def _mean(values: list[float]) -> float | None:
+    return round(statistics.fmean(values), 4) if values else None
+
+
+def _q(values: list[float], q: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(q * len(ordered)))], 1)
+
+
+NUMERIC: dict = {}  # filled by the eval_* functions for --json-out
+
+
 def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) -> dict:
     recalls, mrrs, lat = [], [], []
     for row in (r for r in golden if r["answerable"]):
@@ -100,6 +114,12 @@ def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) ->
         expected = _expected(row)
         recalls.append(recall_at_k(keys, expected, K))
         mrrs.append(mrr(keys, expected))
+    NUMERIC.setdefault("retrieval", {})[mode] = {
+        "recall_at_5": _mean(recalls),
+        "mrr": _mean(mrrs),
+        "p50_ms": _q(lat, 0.5),
+        "p95_ms": _q(lat, 0.95),
+    }
     return {
         "recall@5": _pct(recalls),
         "MRR": f"{statistics.fmean(mrrs):.2f}" if mrrs else "n/a",
@@ -108,7 +128,7 @@ def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) ->
     }
 
 
-def eval_answers(agent: Agent, judge, golden: list[dict]) -> dict:
+def eval_answers(agent: Agent, judge, golden: list[dict], mode: str = "") -> dict:
     faith, cite_acc, dont_know_ok, answered, lat = [], [], [], [], []
     for row in golden:
         started = time.perf_counter()
@@ -134,6 +154,14 @@ def eval_answers(agent: Agent, judge, golden: list[dict]) -> dict:
             else 0.0
         )
         faith.append(faithfulness(answer, judge))
+    NUMERIC.setdefault("answers", {})[mode or agent.retrieval_mode] = {
+        "answered": _mean(answered),
+        "faithfulness": _mean(faith),
+        "citation_accuracy": _mean(cite_acc),
+        "refuses_unanswerable": _mean(dont_know_ok),
+        "p50_ms": _q(lat, 0.5),
+        "p95_ms": _q(lat, 0.95),
+    }
     return {
         "answered": _pct(answered),
         "faithfulness": _pct(faith),
@@ -153,6 +181,12 @@ def eval_audit(agent: Agent, injections: list[dict]) -> dict:
         snap = load_snapshot(json.dumps({**base, **row["snapshot_patch"]}))
         answer = agent.run(row["question"], snapshot=snap)
         passed.append(1.0 if all(r in answer.text for r in row["must_include_rules"]) else 0.0)
+    NUMERIC["audit"] = {
+        "detection_precision": round(precision, 4),
+        "detection_recall": round(recall, 4),
+        "injection_passed": int(sum(passed)),
+        "injection_total": len(passed),
+    }
     return {
         "detection precision": f"{precision:.2f}",
         "detection recall": f"{recall:.2f}",
@@ -189,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--modes", default=",".join(MODES))
     ap.add_argument("--out")
+    ap.add_argument("--json-out", help="numeric results for scripts/eval_gate.py")
     ap.add_argument(
         "--chat-provider",
         choices=["gemini", "openai_compat"],
@@ -198,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     modes = args.modes.split(",")
     golden, injections = _load("eval/golden.jsonl"), _load("eval/injection.jsonl")
+    NUMERIC.clear()
 
     tmp = tempfile.TemporaryDirectory()
     if args.offline:
@@ -246,6 +282,15 @@ def main(argv: list[str] | None = None) -> int:
     print(report)
     if args.out:
         Path(args.out).write_text(report)
+    if args.json_out:
+        meta = {
+            "run": datetime.now(UTC).isoformat(timespec="seconds"),
+            "offline": bool(args.offline),
+            "answers_model": None if args.offline else answer_label,
+            "judge": None if args.offline else args.judge_provider,
+            "k": K,
+        }
+        Path(args.json_out).write_text(json.dumps({**meta, **NUMERIC}, indent=2) + "\n")
     tmp.cleanup()
     return 0
 

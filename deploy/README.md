@@ -146,3 +146,16 @@ Moves the secrets out of `/opt/cra/.env` into OCI Vault (Always Free); see [ADR 
 4. Delete the `cra-vault-bootstrap` policy. From then on the VM can only read `cra-*` secrets.
 
 Rotate a secret: add a new version in the Console (Identity & Security → Vault → cra-vault → Secrets), then `sudo cra-vault-secrets fetch --force && docker compose up -d`.
+
+## Running the eval on the server
+
+After the index is ready (`curl -s localhost/healthz` shows `"index_ready": true`):
+
+```bash
+cd /opt/cra
+curl -fsSLo deploy-run-eval.sh https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main/deploy/run-eval.sh
+bash deploy-run-eval.sh          # one run per answer model, same judge; ~1-2 h on the free tiers
+cat data/eval/gemini.md data/eval/groq.md
+```
+
+Commit the better run as `eval/results.md` and `eval/results.json`; CI then gates every later change on `eval/thresholds.json`.
