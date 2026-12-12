@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up compliance-rag-agent data to OCI Object Storage
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/cra-ops backup

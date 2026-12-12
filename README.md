@@ -75,6 +75,7 @@ The details are in [`SECURITY.md`](SECURITY.md). In short:
 - A multi-stage, non-root, read-only container with all capabilities dropped.
 - `pip-audit` and Trivy in CI, plus Dependabot.
 - Pull-based deploys, so CI never holds SSH keys.
+- Health alarms, an outside uptime check and daily backups to Object Storage, described in Terraform ([`infra/oci`](infra/oci/README.md), [ADR 0012](docs/adr/0012-monitoring-backups-terraform.md)).
 - Accepted risks are documented, with the reason each does not apply.
 
 ## Quick start

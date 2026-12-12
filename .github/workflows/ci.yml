@@ -34,6 +34,11 @@ jobs:
         run: .venv/bin/ruff check src tests scripts && .venv/bin/ruff format --check src tests scripts
       - name: Unit tests (includes terraform fmt check of generated fixes)
         run: .venv/bin/pytest -q
+      - name: Terraform for OCI ops (format + validate, no credentials)
+        run: |
+          terraform -chdir=infra/oci fmt -check -recursive
+          terraform -chdir=infra/oci init -backend=false -input=false
+          terraform -chdir=infra/oci validate
       - name: Offline eval (pipeline check with fakes, not a quality measure)
         run: |
           .venv/bin/python -m cra.eval.run --offline --json-out /tmp/offline.json

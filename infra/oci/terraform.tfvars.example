@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars for a local run (Resource Manager asks for these in a form).
+tenancy_ocid     = "ocid1.tenancy.oc1..xxxx"
+compartment_ocid = "ocid1.tenancy.oc1..xxxx" # root compartment = tenancy OCID
+alert_email      = "you@example.com"
+instance_ocid    = "" # optional: VM OCID for the memory alarm

@@ -1,0 +1,21 @@
+# Outside-in check of the public site, complementing the VM's own health metric (which
+# cannot see DNS, TLS or network problems). A failed run emails the repository owner.
+name: uptime
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  healthz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: GET /healthz
+        run: |
+          body=$(curl -fsS --retry 3 --retry-delay 20 --max-time 15 https://rag.vexibit.com/healthz)
+          echo "$body"
+          echo "$body" | grep -q '"status":"ok"'
