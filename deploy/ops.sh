@@ -213,7 +213,10 @@ deploy/systemd/cra-deploy.path:/etc/systemd/system/cra-deploy.path \
 deploy/systemd/cra-boot.service:/etc/systemd/system/cra-boot.service \
 deploy/systemd/cra-eval.service:/etc/systemd/system/cra-eval.service \
 deploy/systemd/cra-eval.timer:/etc/systemd/system/cra-eval.timer \
-deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path"
+deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path \
+deploy/a1-retry.sh:/usr/local/bin/cra-a1-retry \
+deploy/systemd/cra-a1-retry.service:/etc/systemd/system/cra-a1-retry.service \
+deploy/systemd/cra-a1-retry.timer:/etc/systemd/system/cra-a1-retry.timer"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -237,7 +240,12 @@ sync_config() {
   if [[ -f $APP_DIR/run-eval.sh ]] && flock -n /run/cra-eval.lock true 2>/dev/null; then
     bash "$APP_DIR/run-eval.sh" --cleanup || true
   fi
-  [[ $units == 1 ]] && systemctl daemon-reload
+  if [[ $units == 1 ]]; then
+    systemctl daemon-reload
+    # A changed interval applies to a running timer only after a restart. Never started
+    # here otherwise: the A1 retry disables itself for good once an A1 exists.
+    if systemctl is-active --quiet cra-a1-retry.timer; then systemctl restart cra-a1-retry.timer || true; fi
+  fi
   ensure_units
 }
 
