@@ -10,15 +10,6 @@
 
 {$SITE_ADDRESS} {
 	encode gzip
-	# Source PDFs the owner uploads on /admin/usage (PCI DSS is ~5-10 MB); 3 MB elsewhere.
-	@source_upload path /admin/sources/*
-	@other not path /admin/sources/*
-	request_body @source_upload {
-		max_size 64MB
-	}
-	request_body @other {
-		max_size 3MB
-	}
 	header {
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
@@ -26,5 +17,19 @@
 		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; form-action 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
 		-Server
 	}
-	reverse_proxy app:8000
+	# Source PDFs the owner uploads on /admin/usage (PCI DSS is ~5-10 MB); 3 MB elsewhere.
+	# Separate handle blocks: two matched request_body directives at the top level adapt
+	# to a single 3 MB limit (seen with caddy adapt on the VM).
+	handle /admin/sources/* {
+		request_body {
+			max_size 64MB
+		}
+		reverse_proxy app:8000
+	}
+	handle {
+		request_body {
+			max_size 3MB
+		}
+		reverse_proxy app:8000
+	}
 }
