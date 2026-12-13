@@ -220,6 +220,16 @@ class IndexStore:
             self._chunks, self._bm25_ids, self._bm25 = chunks, ids, bm25
             self._loaded_mtime = mtime
 
+    def source_counts(self) -> dict[str, dict[str, int]]:
+        """Chunks per source, and how many carry a control id (what the eval matches on)."""
+        self._load()
+        out: dict[str, dict[str, int]] = {}
+        for c in self._chunks.values():
+            row = out.setdefault(c.source_id, {"chunks": 0, "with_control": 0})
+            row["chunks"] += 1
+            row["with_control"] += bool(c.control_id)
+        return out
+
     def get(self, chunk_id: str) -> Chunk:
         self._load()
         return self._chunks[chunk_id]

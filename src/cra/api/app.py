@@ -426,6 +426,40 @@ def create_app(
             "<table><thead><tr><th>#</th><th>Model</th><th>Used for now</th><th>Status</th>"
             f"<th>Last reason</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
         )
+        # What is in the index, against the sources the golden questions expect: a source
+        # with no chunks caps recall (its questions can never be found).
+        try:
+            counts = store.source_counts() if store.is_ready() else {}
+        except Exception:  # noqa: BLE001 - the page must render without the index
+            counts = {}
+        try:
+            golden_sources = sorted(
+                {
+                    json.loads(line)["expected_source"]
+                    for line in Path("eval/golden.jsonl").read_text().splitlines()
+                    if line.strip()
+                }
+            )
+        except OSError:
+            golden_sources = []
+        src_rows = []
+        for sid in sorted(set(counts) | set(golden_sources)):
+            c = counts.get(sid)
+            if c:
+                src_rows.append(
+                    f"<tr><td>{esc(sid)}</td><td>{c['chunks']}</td><td>{c['with_control']}</td>"
+                    "<td></td></tr>"
+                )
+            else:
+                src_rows.append(
+                    f"<tr><td>{esc(sid)}</td><td>0</td><td>0</td><td><b>not in the index</b>: "
+                    "its golden questions cannot be found</td></tr>"
+                )
+        sources_html = (
+            "<h1>Indexed sources</h1><table><thead><tr><th>Source</th><th>Chunks</th>"
+            "<th>With a control id</th><th>Note</th></tr></thead>"
+            f"<tbody>{''.join(src_rows)}</tbody></table>"
+        )
         eval_dir = settings.data_dir / "eval"
         results = eval_dir / "results.md"
         queued = (
@@ -475,7 +509,7 @@ def create_app(
             "provider says it is back (retry delay, rate-limit reset or the daily reset), "
             "then is used again by itself. Order: the eval and examples chain, strong Gemini "
             f"first. Search embeddings use Gemini embedding.</p>{chain}"
-            f"<h1>Latest eval</h1>{latest}"
+            f"<h1>Latest eval</h1>{latest}{sources_html}"
             "<h1>Usage, last 14 days</h1>"
             "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"
             "<th>Input tokens</th><th>Output tokens</th><th>Cost (if priced)</th></tr></thead>"

@@ -25,6 +25,9 @@ class Store:
     def version(self):
         return self.v
 
+    def source_counts(self):
+        return {"nist-800-53r5": {"chunks": 120, "with_control": 118}}
+
 
 class CountingAgent:
     def __init__(self):
@@ -164,3 +167,12 @@ def test_usage_page_shows_eval_progress(env, tmp_path):
     (tmp_path / "eval" / "running").unlink()
     page = admin.get("/admin/usage").text
     assert "Eval paused" in page and "7 questions scored" in page
+
+
+def test_usage_page_lists_indexed_sources(env):
+    c, store, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "Indexed sources" in page and "nist-800-53r5" in page and "120" in page
+    # A golden-set source with no chunks is called out: it cannot be found at all.
+    assert "pci-dss-v4" in page and "not in the index" in page
