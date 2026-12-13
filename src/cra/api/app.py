@@ -379,22 +379,32 @@ def create_app(
         )
         from cra.ops.store import CooldownStore
 
-        chain_rows = []
         cooling = {r["model"]: r for r in CooldownStore(settings.data_dir / "ops.db").status()}
-        order = [f"{p}:{m}" for p, m in settings.model_chain_list] or list(cooling)
-        for i, label in enumerate(order, start=1):
-            c = cooling.get(label)
-            if c and c["active"]:
-                mins = c["seconds_left"] // 60
-                state = f"sitting out, back in {mins // 60} h {mins % 60} min"
-                why = esc(c["reason"] or "")
-            else:
-                state, why = "available", ""
-            chain_rows.append(
-                f"<tr><td>{i}</td><td>{esc(label)}</td><td>{state}</td><td><small>{why}</small>"
-                "</td></tr>"
+
+        def chain_table(entries: list[tuple[str, str]]) -> str:
+            rows = []
+            for i, label in enumerate([f"{p}:{m}" for p, m in entries], start=1):
+                c = cooling.get(label)
+                if c and c["active"]:
+                    mins = c["seconds_left"] // 60
+                    state = f"sitting out, back in {mins // 60} h {mins % 60} min"
+                    why = esc(c["reason"] or "")
+                else:
+                    state, why = "available", ""
+                rows.append(
+                    f"<tr><td>{i}</td><td>{esc(label)}</td><td>{state}</td>"
+                    f"<td><small>{why}</small></td></tr>"
+                )
+            return (
+                "<table><thead><tr><th>#</th><th>Model</th><th>Status</th><th>Last reason"
+                f"</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
             )
-        chain = "".join(chain_rows)
+
+        chat_entries = settings.model_chain_list or [tuple(k.split(":", 1)) for k in cooling]
+        chain = "<h2>User chat</h2>" + chain_table(chat_entries)
+        batch = settings.for_batch()
+        if batch is not settings:
+            chain += "<h2>Eval and public examples</h2>" + chain_table(batch.model_chain_list)
         eval_dir = settings.data_dir / "eval"
         results = eval_dir / "results.md"
         queued = (
@@ -425,8 +435,8 @@ def create_app(
             "<p><a href='/admin'>← Admin</a></p>"
             "<h1>Model chain</h1><p>Best first. A model that hits a limit sits out until its "
             "provider says it is back (retry delay, rate-limit reset or the daily reset), "
-            "then is used again by itself.</p><table><thead><tr><th>#</th><th>Model</th>"
-            f"<th>Status</th><th>Last reason</th></tr></thead><tbody>{chain}</tbody></table>"
+            "then is used again by itself. Cooldowns are shared: a model out of quota sits "
+            f"out in both chains.</p>{chain}"
             f"<h1>Latest eval</h1>{latest}"
             "<h1>Usage, last 14 days</h1>"
             "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"
