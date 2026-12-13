@@ -433,16 +433,33 @@ def create_app(
             if (eval_dir / "run-requested").exists()
             else ""
         )
+        progress = ""
+        ckpt = eval_dir / "checkpoint.jsonl"
+        if ckpt.exists() or (eval_dir / "running").exists():
+            scored = 0
+            if ckpt.exists():
+                for line in ckpt.read_text().splitlines():
+                    if line.strip() and not line.startswith('{"key": "retrieval'):
+                        scored += 1
+            state = (
+                "Eval running now"
+                if (eval_dir / "running").exists()
+                else "Eval paused (models out of quota), resumes at the next hourly check"
+            )
+            progress = (
+                f"<p><b>{state}</b>: {scored} questions scored so far. The results below "
+                "are replaced when it finishes.</p>"
+            )
         if results.exists():
             from datetime import UTC, datetime
 
             when = datetime.fromtimestamp(results.stat().st_mtime, UTC)
             latest = (
-                f"<p>Written {when:%Y-%m-%d %H:%M} UTC.</p>{queued}"
+                f"{progress}<p>Written {when:%Y-%m-%d %H:%M} UTC.</p>{queued}"
                 f"<pre>{esc(results.read_text())}</pre>"
             )
         else:
-            latest = f"<p>No eval results yet.</p>{queued}"
+            latest = f"{progress}<p>No eval results yet.</p>{queued}"
         latest += (
             "<p><small>The eval is checked hourly and runs on every model (strong Gemini "
             "first) when "

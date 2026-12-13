@@ -180,3 +180,20 @@ def test_retrieval_scores_come_from_the_checkpoint_on_resume(tmp_path, monkeypat
     first = run.eval_retrieval(R(), golden, "hybrid_rerank", checkpoint=ckpt)
     again = run.eval_retrieval(R(), golden, "hybrid_rerank", checkpoint=ckpt)
     assert first == again and calls == ["q"]  # second run did not search (or embed)
+
+
+def test_judge_models_listed_with_commas_fail_over():
+    from cra.config import Settings
+    from cra.eval.run import eval_llms
+    from cra.llm.failover import FallbackChain
+
+    s = Settings(_env_file=None, gemini_api_key="k", openai_compat_api_key="k")
+    _, judge = eval_llms(s, None, "gemini", judge_model="gemma-4-31b-it,gemini-3.1-flash-lite")
+    assert isinstance(judge, FallbackChain)
+
+
+def test_run_eval_gives_the_judge_backups():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parents[2] / "deploy/run-eval.sh").read_text()
+    assert "--judge-model gemma-4-31b-it,gemini-3.1-flash-lite" in script
