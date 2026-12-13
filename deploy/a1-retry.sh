@@ -12,7 +12,9 @@ set -euo pipefail
 STATE_DIR=/var/lib/cra-a1
 NAME=cra-a1
 BOOT_GB=50
-SHAPES=("4 24" "2 12")  # OCPUs and GB of memory; one launch per run, alternating
+# OCPUs and GB of memory; one launch per run, alternating. 1/6 is far easier to get and
+# can be resized up (stop, edit shape) once the instance exists.
+SHAPES=("4 24" "2 12" "1 6")
 
 mkdir -p "$STATE_DIR"
 if [[ -f "$STATE_DIR/done" ]]; then
@@ -48,13 +50,22 @@ if [[ -n "$existing" && "$existing" != "null" ]]; then
   exit 0
 fi
 
-subnet=$(oci compute vnic-attachment list --compartment-id "$compartment" --instance-id "$self_id" \
-  --query 'data[0]."subnet-id"' --raw-output)
-image=$(oci compute image list --compartment-id "$compartment" --operating-system "Oracle Linux" \
-  --operating-system-version 9 --shape VM.Standard.A1.Flex --sort-by TIMECREATED \
-  --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
-mapfile -t ads < <(oci iam availability-domain list --compartment-id "$compartment" \
-  --query 'data[].name' --raw-output 2>/dev/null | jq -r '.[]' 2>/dev/null || true)
+# Subnet, image and ADs change rarely: look them up once a day, not every run.
+lookups="$STATE_DIR/lookups"
+if [[ ! -s "$lookups" ]] || [[ -n $(find "$lookups" -mmin +1440 2>/dev/null) ]]; then
+  subnet=$(oci compute vnic-attachment list --compartment-id "$compartment" --instance-id "$self_id" \
+    --query 'data[0]."subnet-id"' --raw-output)
+  image=$(oci compute image list --compartment-id "$compartment" --operating-system "Oracle Linux" \
+    --operating-system-version 9 --shape VM.Standard.A1.Flex --sort-by TIMECREATED \
+    --sort-order DESC --limit 1 --query 'data[0].id' --raw-output)
+  ad_list=$(oci iam availability-domain list --compartment-id "$compartment" \
+    --query 'data[].name' --raw-output 2>/dev/null | jq -r '.[]' 2>/dev/null | paste -sd' ' || true)
+  jq -n --arg s "$subnet" --arg i "$image" --arg a "${ad_list:-$home_ad}" \
+    '{subnet: $s, image: $i, ads: $a}' >"$lookups"
+fi
+subnet=$(jq -r .subnet "$lookups")
+image=$(jq -r .image "$lookups")
+read -r -a ads <<<"$(jq -r .ads "$lookups")"
 [[ ${#ads[@]} -gt 0 ]] || ads=("$home_ad")
 
 # Alternate shape and AD across runs so each run sends a single launch request.
