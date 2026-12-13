@@ -1,6 +1,7 @@
 """Build the chat client from settings: one model, or an ordered fallback chain."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from cra.config import ChatProvider, Settings
@@ -117,9 +118,29 @@ def _build_from_chain(settings: Settings) -> LLMClient:
 
 
 def eval_pending(eval_dir) -> bool:
-    """True until a complete, valid eval exists, and while one runs or is paused."""
-    if (eval_dir / "running").exists() or (eval_dir / "checkpoint.jsonl").exists():
+    """True until a complete, valid eval of the current index exists: while an eval runs,
+    is paused or is requested, and while the index is being rebuilt or a rebuild is
+    requested (the next eval will describe the new index)."""
+    data = eval_dir.parent
+    if any(
+        p.exists()
+        for p in (
+            eval_dir / "running",
+            eval_dir / "checkpoint.jsonl",
+            eval_dir / "run-requested",
+            data / "raw" / "reindex-requested",
+        )
+    ):
         return True
+    try:
+        prog = json.loads((data / "index" / "progress.json").read_text())
+        updated = datetime.fromisoformat(prog.get("updated_at", "1970-01-01T00:00:00+00:00"))
+        # A build that died hours ago is not "in progress"; its reindex flag covers retries.
+        fresh = datetime.now(UTC) - updated < timedelta(hours=6)
+        if fresh and prog.get("embedded", 0) < prog.get("total", 0):
+            return True
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
     try:
         results = json.loads((eval_dir / "results.json").read_text())
     except (OSError, ValueError):
