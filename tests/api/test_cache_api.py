@@ -176,6 +176,8 @@ def test_usage_page_lists_indexed_sources(env):
     assert "Indexed sources" in page and "nist-800-53r5" in page and "120" in page
     # A golden-set source with no chunks is called out: it cannot be found at all.
     assert "pci-dss-v4" in page and "not in the index" in page
+    # "none" marks the unanswerable questions; it is not a source to upload.
+    assert "<td>none</td>" not in page
 
 
 def test_owner_uploads_a_missing_source_pdf_and_a_reindex_is_requested(env, tmp_path):

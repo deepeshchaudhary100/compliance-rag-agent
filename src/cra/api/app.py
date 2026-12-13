@@ -474,6 +474,7 @@ def create_app(
                     for line in Path("eval/golden.jsonl").read_text().splitlines()
                     if line.strip()
                 }
+                - {"none"}  # unanswerable questions: no source to index
             )
         except OSError:
             golden_sources = []
