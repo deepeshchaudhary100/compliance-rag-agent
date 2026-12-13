@@ -17,7 +17,9 @@ sources:
 
   - id: rbi-itgrcap
     name: RBI Master Direction on IT Governance, Risk, Controls and Assurance Practices (2023)
-    url: https://website.rbi.org.in/documents/87730/39710850/Master+Directions+-+IT+Governance+and+Practices+-FINAL.pdf
+    # The old website.rbi.org.in link now redirects to the RBI home page (an HTML page was
+    # saved as the PDF); this is the PDF linked from the Master Direction page (id=12562).
+    url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/107MDITGOVERNANCE3303572008604C67AC25B84292D85567.PDF
     licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
     fetch: auto
     id_pattern: '\d{1,2}(?=\.)'

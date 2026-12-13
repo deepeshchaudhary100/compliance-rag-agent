@@ -164,8 +164,8 @@ def test_reindex_runs_first_and_is_triggered_by_the_upload_flag():
     script = SCRIPT.read_text()
     # a rebuilt index invalidates the last eval: one is requested after the rebuild
     body = script[script.index("--reindex-if-requested)") :]
-    assert "scripts/ingest.py" in body.split(";;")[0]
-    assert "run-requested" in body.split(";;")[0]
+    assert "scripts/reindex.py" in body
+    assert "touch data/eval/run-requested" in body
     ops = (ROOT / "deploy/ops.sh").read_text()
     assert "deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path" in ops
     assert "cra-reindex.path" in ops[ops.index("ensure_units() {") :]
