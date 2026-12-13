@@ -413,7 +413,7 @@ def create_app(
         else:
             latest = f"<p>No eval results yet.</p>{queued}"
         latest += (
-            "<p><small>The eval runs by itself at 08:20 UTC (just after the Gemini daily "
+            "<p><small>The eval runs by itself hourly from 08:20 UTC (after the Gemini daily "
             "reset) when one is due: no results, results that fell back to keyword search, "
             "or results older than 7 days.</small></p>"
         )

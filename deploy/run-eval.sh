@@ -6,8 +6,8 @@
 # Scored questions go to a checkpoint: a rerun after a crash resumes, and the
 # checkpoint is removed once the results are written.
 #
-# cra-eval.timer runs `run-eval.sh --examples-if-due` then `run-eval.sh --if-due` every
-# day just after the Gemini quota reset (examples first: they need the top model).
+# cra-eval.timer runs `run-eval.sh --examples-if-due` then `run-eval.sh --if-due` hourly
+# from just after the Gemini quota reset (examples first: they need the top model).
 # An eval is due when there are no results, the last ones fell back to BM25 (embedding
 # quota), they are older than 7 days, or data/eval/run-requested exists. Otherwise it
 # does nothing, so the daily quota stays for users.
@@ -26,6 +26,9 @@ check_due() {
 import json, os, sys, time
 path = sys.argv[1]
 data = json.load(open(path))
+if "dense_fallbacks" not in data:
+    print("due: results predate fallback tracking, cannot prove a full search")
+    sys.exit(0)
 if data.get("dense_fallbacks"):
     print(f"due: last results fell back to BM25 {data['dense_fallbacks']} times")
     sys.exit(0)
