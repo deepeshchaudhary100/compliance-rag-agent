@@ -144,3 +144,23 @@ def test_usage_page_shows_the_latest_eval(env, tmp_path):
     assert "Latest eval" in page and "recall@5" in page
     assert "&lt;b&gt;90%&lt;/b&gt;" in page  # shown as text, not HTML
     assert "queued for the next run" in page
+
+
+def test_usage_page_shows_eval_progress(env, tmp_path):
+    import json
+
+    c, _, _, app = env
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "running").touch()
+    lines = [{"key": "retrieval\thybrid_rerank", "rec": {}}] + [
+        {"key": f"hybrid_rerank\tq{i}", "rec": {}} for i in range(7)
+    ]
+    (tmp_path / "eval" / "checkpoint.jsonl").write_text(
+        "\n".join(json.dumps(x) for x in lines) + "\n"
+    )
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "Eval running now" in page and "7 questions scored" in page
+    (tmp_path / "eval" / "running").unlink()
+    page = admin.get("/admin/usage").text
+    assert "Eval paused" in page and "7 questions scored" in page

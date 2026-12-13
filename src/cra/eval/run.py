@@ -284,11 +284,29 @@ def eval_llms(
         from cra.llm.gemini import GeminiChat
         from cra.llm.openai_compat import OpenAICompatChat
 
-        judge = (
-            GeminiChat(settings, model=judge_model)
+        # Several models, comma separated: the next one judges while one times out
+        # (Google's 503/504 on Gemma kept one question waiting for minutes).
+        judges = [
+            GeminiChat(settings, model=m)
             if judge_provider == "gemini"
-            else OpenAICompatChat(settings, model=judge_model)
-        )
+            else OpenAICompatChat(settings, model=m)
+            for m in (x.strip() for x in judge_model.split(","))
+            if m
+        ]
+        if len(judges) == 1:
+            judge = judges[0]
+        else:
+            from cra.llm.failover import FallbackChain
+            from cra.llm.providers import _cooldown_store
+
+            judge = FallbackChain(
+                judges,
+                cooldown_s=settings.failover_cooldown_s,
+                labels=[
+                    f"{judge_provider}:{m.strip()}" for m in judge_model.split(",") if m.strip()
+                ],
+                store=_cooldown_store(settings),
+            )
     else:
         judge = build_chat(settings, judge_provider, None)
     return llm, judge

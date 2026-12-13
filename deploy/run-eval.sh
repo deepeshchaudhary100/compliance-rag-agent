@@ -2,7 +2,8 @@
 # Real eval on the server against the live index, light enough for the free tiers:
 # one retrieval mode (hybrid_rerank, the production path), answers through the
 # configured model chain, and Gemma as the judge: its own quota (14.4K requests/day),
-# so scoring does not fight the answer models for Groq's per-minute tokens.
+# so scoring does not fight the answer models for Groq's per-minute tokens; flash-lite
+# judges while Gemma times out.
 # Scored questions go to a checkpoint: a rerun after a crash resumes, and the
 # checkpoint is removed once the results are written.
 #
@@ -108,7 +109,7 @@ touch data/eval/running
 trap 'rm -f /opt/cra/data/eval/running' EXIT
 set +e
 docker compose run --rm -T app python -m cra.eval.run --modes hybrid_rerank \
-  --judge-provider gemini --judge-model gemma-4-31b-it \
+  --judge-provider gemini --judge-model gemma-4-31b-it,gemini-3.1-flash-lite,gemini-2.5-flash-lite \
   --checkpoint data/eval/checkpoint.jsonl \
   --out data/eval/results.md --json-out data/eval/results.json </dev/null
 rc=$?
