@@ -23,6 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_wrapper: false
@@ -34,8 +37,14 @@ jobs:
         run: .venv/bin/ruff check src tests scripts && .venv/bin/ruff format --check src tests scripts
       - name: Unit tests (includes terraform fmt check of generated fixes)
         run: .venv/bin/pytest -q
+      - uses: actions/cache@v4
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: tf-plugins-${{ hashFiles('infra/oci/*.tf') }}
       - name: Terraform for OCI ops (format + validate, no credentials)
         run: |
+          export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
           terraform -chdir=infra/oci fmt -check -recursive
           terraform -chdir=infra/oci init -backend=false -input=false
           terraform -chdir=infra/oci validate
@@ -74,9 +83,28 @@ jobs:
       id-token: write  # OIDC token that /api/deploy-hook checks; no deploy secret anywhere
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Does this change touch the image?
+        # Config-only commits (Caddyfile, compose, deploy/, infra/, docs) reach the VM through
+        # cra-ops sync-config, not the image: skip the build and just tell the server.
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then echo "image=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only HEAD^ HEAD 2>/dev/null || echo FORCE)
+          echo "$files"
+          if echo "$files" | grep -qE '^(FORCE|src/|scripts/|eval/|samples/|pyproject\.toml|uv\.lock|Dockerfile|sources\.yaml|\.dockerignore)'; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: docker/setup-qemu-action@v3
+        # arm64 is built only for main (Oracle's free Ampere VMs); PRs build amd64 only.
+        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
       - uses: docker/setup-buildx-action@v3
+        if: steps.changes.outputs.image == 'true'
       - name: Build for scanning (amd64)
+        if: steps.changes.outputs.image == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -86,23 +114,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Scan image (fail on fixable critical CVEs)
+        if: steps.changes.outputs.image == 'true'
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \
             image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress cra:scan
       - name: Log in to GHCR
-        if: github.ref == 'refs/heads/main'
+        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build multi-arch (and push on main)
+      - name: Build multi-arch and push (main only; the amd64 layers come from the cache)
+        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
         with:
           context: .
           # Oracle Cloud's free Ampere VMs are arm64; E2 micro VMs are amd64.
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.ref == 'refs/heads/main' }}
+          push: true
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
