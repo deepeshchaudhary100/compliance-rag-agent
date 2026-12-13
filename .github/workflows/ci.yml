@@ -98,9 +98,6 @@ jobs:
           else
             echo "image=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: docker/setup-qemu-action@v3
-        # arm64 is built only for main (Oracle's free Ampere VMs); PRs build amd64 only.
-        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
       - uses: docker/setup-buildx-action@v3
         if: steps.changes.outputs.image == 'true'
       - name: Build for scanning (amd64)
@@ -125,17 +122,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build multi-arch and push (main only; the amd64 layers come from the cache)
+      - name: Push amd64 (the image the VM runs; layers come from the cache)
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
         with:
           context: .
-          # Oracle Cloud's free Ampere VMs are arm64; E2 micro VMs are amd64.
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ github.sha }}-amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Tell the server to deploy now
@@ -149,3 +146,25 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$url" | jq -r .value)
           curl -fsS --retry 3 --retry-delay 10 --max-time 20 -X POST \
             -H "Authorization: Bearer $token" "$url/api/deploy-hook"
+      - uses: docker/setup-qemu-action@v3
+        # arm64 (Oracle's free Ampere VMs) is emulated and slow, so it is built after the
+        # deploy: the amd64 VM gets the change in about 2 minutes instead of 6.
+        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
+      - name: Push arm64
+        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}-arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Make latest multi-arch
+        # Points latest and the sha tag at both builds. The amd64 entry is the exact image
+        # already pushed (same digest), so the amd64 VM sees no change and does not restart.
+        if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          docker buildx imagetools create \
+            -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" \
+            "$IMAGE:${{ github.sha }}-amd64" "$IMAGE:${{ github.sha }}-arm64"
