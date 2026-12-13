@@ -102,6 +102,10 @@ chown 10001:10001 data/eval   # the container runs as uid 10001
 # One eval at a time: two would share the free quota and write the same results file.
 exec 9>/run/cra-eval.lock
 flock -n 9 || { echo "an eval is already running; not starting another" >&2; exit 1; }
+# While this flag exists user chat answers with the reserve model only (EVAL_RESERVE_MODEL),
+# leaving every other model's quota to the eval. A paused eval's checkpoint does the same.
+touch data/eval/running
+trap 'rm -f /opt/cra/data/eval/running' EXIT
 set +e
 docker compose run --rm -T app python -m cra.eval.run --modes hybrid_rerank \
   --judge-provider gemini --judge-model gemma-4-31b-it \
