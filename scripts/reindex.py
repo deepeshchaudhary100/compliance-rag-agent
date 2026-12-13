@@ -1,6 +1,8 @@
 """Rebuild the index when its inputs changed: sources.yaml (a source URL), the raw files
 (an uploaded PDF), or data/raw/reindex-requested. Fetches auto sources first (a saved web
-page instead of a PDF is fetched again). Exit 0: rebuilt, 3: nothing to do, 1: failed."""
+page instead of a PDF is fetched again). Exit 0: rebuilt, 3: nothing to do, 4: partly
+built (embedding quota), 1: failed. After 1 or 4 the inputs stamp is removed, so the next
+hourly run retries; the watched flag is not re-created (that would restart it at once)."""
 
 import json
 import subprocess
@@ -13,6 +15,7 @@ from cra.config import get_settings  # noqa: E402
 from cra.corpus.reindex import inputs_stamp, needs_rebuild  # noqa: E402
 
 NOTHING_TO_DO = 3
+PARTIAL = 4
 
 
 def main() -> int:
@@ -28,9 +31,10 @@ def main() -> int:
     here = Path(__file__).resolve().parent
     # A failed fetch (one source blocked) still lets the others be indexed.
     subprocess.run([sys.executable, str(here / "fetch_corpus.py")], check=False)
-    if subprocess.run([sys.executable, str(here / "ingest.py")], check=False).returncode:
-        flag.touch()  # try again next run
-        return 1
+    rc = subprocess.run([sys.executable, str(here / "ingest.py")], check=False).returncode
+    if rc:
+        stamp.unlink(missing_ok=True)  # inputs differ from the index: the hourly run retries
+        return PARTIAL if rc == PARTIAL else 1
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text(json.dumps(inputs_stamp(sources, raw)))
     print("index rebuilt")

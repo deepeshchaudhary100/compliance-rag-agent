@@ -129,6 +129,7 @@ def eval_pending(eval_dir) -> bool:
             eval_dir / "checkpoint.jsonl",
             eval_dir / "run-requested",
             data / "raw" / "reindex-requested",
+            data / "index" / "partial.json",  # quota stopped the rebuild part way
         )
     ):
         return True

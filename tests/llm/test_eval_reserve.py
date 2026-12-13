@@ -87,3 +87,10 @@ def test_reserve_model_while_a_reindex_is_pending_or_running(tmp_path):
         json.dumps({"embedded": 9, "total": 9, "updated_at": now})
     )
     assert chat.generate([], []).text == "groq"
+
+
+def test_reserve_model_while_the_index_is_only_partly_built(tmp_path):
+    eval_dir = _data(tmp_path)
+    (tmp_path / "index").mkdir()
+    (tmp_path / "index" / "partial.json").write_text("{}")
+    assert EvalReserve(Named("groq"), Named("gemma"), eval_dir).generate([], []).text == "gemma"

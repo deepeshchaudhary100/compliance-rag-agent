@@ -1,7 +1,9 @@
 """Persistent dense (Chroma) and keyword (BM25) indexes over the same chunks.
 
-Build is safe to interrupt: chunks.jsonl (the "ready" marker) is removed first and
-written last, and embeddings are cached on disk so a rerun only embeds new text.
+Build is safe to interrupt: embeddings are cached on disk so a rerun only embeds new text,
+and the live index keeps serving until the new vectors are in hand. If the embedding quota
+runs out part way, the chunks already embedded are indexed (partial.json records it) and
+IndexIncomplete is raised so the rest is embedded on a later run.
 """
 
 import hashlib
@@ -19,7 +21,7 @@ from chromadb.config import Settings as ChromaSettings
 from rank_bm25 import BM25Okapi
 
 from cra.corpus.models import Chunk
-from cra.llm.base import Embedder
+from cra.llm.base import Embedder, LLMUnavailable
 
 _COLLECTION = "chunks"
 _TOKEN = re.compile(r"[a-z0-9]+(?:[.\-][a-z0-9]+)*")
@@ -84,6 +86,14 @@ class TokenPacer:
         self._sent.append((self._clock(), tokens))
 
 
+class IndexIncomplete(Exception):
+    """Only part of the chunks could be embedded (quota); those are indexed and serving."""
+
+    def __init__(self, indexed: int, total: int, reason: str):
+        super().__init__(f"indexed {indexed} of {total} chunks: {reason}")
+        self.indexed, self.total, self.reason = indexed, total, reason
+
+
 def _embedder_id(embedder: Embedder) -> str:
     return f"{type(embedder).__name__}:{getattr(embedder, 'model', '')}"
 
@@ -146,7 +156,10 @@ class IndexStore:
 
     # --- build ---------------------------------------------------------------
 
-    def _cached_embed(self, texts: list[str]) -> list[list[float]]:
+    def _cached_embed(
+        self, texts: list[str]
+    ) -> tuple[list[list[float] | None], LLMUnavailable | None]:
+        """Vectors for texts (None where the provider refused), and the refusal if any."""
         prefix = _embedder_id(self.embedder)
         keys = [f"{prefix}:{hashlib.sha256(t.encode()).hexdigest()}" for t in texts]
         cache: dict[str, list[float]] = {}
@@ -158,16 +171,21 @@ class IndexStore:
         todo = [i for i, k in enumerate(keys) if k not in cache]
         done = len(keys) - len(todo)
         self._write_progress(done, len(keys))
+        refused: LLMUnavailable | None = None
         for batch in token_batches(texts, todo, self._batch_tokens, _EMBED_BATCH):
             self._pacer.acquire(sum(estimate_tokens(texts[i]) for i in batch))
-            vectors = self.embedder.embed([texts[i] for i in batch], task="document")
+            try:
+                vectors = self.embedder.embed([texts[i] for i in batch], task="document")
+            except LLMUnavailable as e:  # quota: keep what is embedded, finish later
+                refused = e
+                break
             with self._cache_file.open("a") as f:  # persisted per batch: a rerun resumes
                 for i, vec in zip(batch, vectors, strict=True):
                     cache[keys[i]] = vec
                     f.write(json.dumps({"k": keys[i], "v": vec}) + "\n")
             done += len(batch)
             self._write_progress(done, len(keys))
-        return [cache[k] for k in keys]
+        return [cache.get(k) for k in keys], refused
 
     def _write_progress(self, embedded: int, total: int) -> None:
         """Ingest progress for /healthz, written atomically after every batch."""
@@ -185,8 +203,15 @@ class IndexStore:
 
     def build(self, chunks: list[Chunk]) -> None:
         self.path.mkdir(parents=True, exist_ok=True)
-        self._chunks_file.unlink(missing_ok=True)  # not ready until the build completes
-        vectors = self._cached_embed([c.text for c in chunks])
+        all_vectors, refused = self._cached_embed([c.text for c in chunks])
+        have = [i for i, v in enumerate(all_vectors) if v is not None]
+        if refused is not None and not have:
+            raise refused  # nothing to add: the current index keeps serving unchanged
+        total = len(chunks)
+        chunks = [chunks[i] for i in have]
+        vectors = [all_vectors[i] for i in have]
+        # Swap: from here to the rename below (seconds), the index is briefly not ready.
+        self._chunks_file.unlink(missing_ok=True)
         client = self._chroma()
         if _COLLECTION in [c.name for c in client.list_collections()]:
             client.delete_collection(_COLLECTION)
@@ -199,6 +224,13 @@ class IndexStore:
             for c in chunks:
                 f.write(c.model_dump_json() + "\n")
         tmp.replace(self._chunks_file)
+        partial = self.path / "partial.json"
+        if refused is None:
+            partial.unlink(missing_ok=True)
+            return
+        reason = str(refused)[:300]
+        partial.write_text(json.dumps({"indexed": len(chunks), "total": total, "reason": reason}))
+        raise IndexIncomplete(len(chunks), total, reason)
 
     # --- read ----------------------------------------------------------------
 
