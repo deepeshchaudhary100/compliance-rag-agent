@@ -13,10 +13,11 @@ services:
       # Free-tier requests/day per model (each has its own quota): hydrogen, 3.8, 3.6 and
       # 3 flash 20 each; groq models 1,000 each (8K tokens/min); 3.5 and 3.1 flash-lite 500
       # each; 2.5 flash-lite 20; gemma-4-31b 14,400 (no tools). One answer is 3-6 calls.
-      # User chat: Groq only. Every Gemini model's quota is kept for the eval and the
-      # public examples (search embeddings still use Gemini embedding).
+      # User chat: Groq, then Gemma as the last resort (weakest, 14,400/day). The Gemini
+      # models' quota is kept for the eval and the public examples (search embeddings
+      # still use Gemini embedding).
       MODEL_CHAIN: >-
-        ${MODEL_CHAIN:-groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,groq:openai/gpt-oss-20b}
+        ${MODEL_CHAIN:-groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}
       # Eval and public examples: every model, the strong Gemini models first.
       BATCH_MODEL_CHAIN: >-
         ${BATCH_MODEL_CHAIN:-gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,gemini:gemini-3-flash-preview,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,gemini:gemini-2.5-flash-lite,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}

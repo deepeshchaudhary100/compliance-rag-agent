@@ -61,9 +61,12 @@ def test_for_eval_uses_the_eval_chain():
     ]
 
 
-def test_user_chat_uses_no_gemini_chat_model():
-    # Every Gemini model's quota is kept for the eval and the public examples.
-    assert all(e.startswith("groq:") for e in _chain("MODEL_CHAIN"))
+def test_user_chat_is_groq_then_only_gemma():
+    # The Gemini models' quota is kept for the eval and the public examples; Gemma, the
+    # weakest with the biggest quota (14,400/day), is chat's last resort.
+    chat = _chain("MODEL_CHAIN")
+    assert all(e.startswith("groq:") for e in chat[:-1])
+    assert chat[-1] == "gemini:gemma-4-31b-it"
 
 
 def test_eval_uses_every_model_strong_gemini_first():
