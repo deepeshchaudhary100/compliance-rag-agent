@@ -10,7 +10,13 @@
 
 {$SITE_ADDRESS} {
 	encode gzip
-	request_body {
+	# Source PDFs the owner uploads on /admin/usage (PCI DSS is ~5-10 MB); 3 MB elsewhere.
+	@source_upload path /admin/sources/*
+	@other not path /admin/sources/*
+	request_body @source_upload {
+		max_size 64MB
+	}
+	request_body @other {
 		max_size 3MB
 	}
 	header {

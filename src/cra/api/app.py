@@ -490,7 +490,7 @@ def create_app(
                     f"<tr><td>{esc(sid)}</td><td>0</td><td>0</td><td><b>not in the index</b>: "
                     "its golden questions cannot be found. Upload its PDF: "
                     f"<form method='post' action='/admin/sources/{esc(sid)}' "
-                    "enctype='multipart/form-data' style='display:inline'>"
+                    "enctype='multipart/form-data'>"
                     "<input type='file' name='file' accept='application/pdf' required> "
                     "<button type='submit'>Upload</button></form></td></tr>"
                 )
