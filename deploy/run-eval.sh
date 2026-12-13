@@ -41,8 +41,8 @@ sys.exit(1)
 PY
 }
 
-# Exit 0 when the public example answers ($1/examples.json) should be rebuilt: missing,
-# fewer than 5, one without citations, one written by a model outside the first four
+# Exit 0 when the public example answers ($1/examples.json) should be rebuilt (at most
+# once a day): missing, fewer than 5, one without citations, one written by a model outside the first four
 # (strong) models of MODEL_CHAIN in compose file $2, or older than 30 days.
 check_examples_due() {
   python3 - "$1/examples.json" "$2" <<'PY'
@@ -52,6 +52,10 @@ if not os.path.exists(path):
     print("examples due: none yet"); sys.exit(0)
 chain = re.search(r"\$\{MODEL_CHAIN:-([^}]+)\}", open(compose).read()).group(1).split(",")
 top = {e.replace("groq:", "openai_compat:", 1) for e in chain[:4]}
+age_h = (time.time() - os.path.getmtime(path)) / 3600
+if age_h < 20:
+    # The timer checks hourly: rebuild at most once per daily quota, never every hour.
+    print(f"examples not due: built today ({age_h:.1f} h ago)"); sys.exit(1)
 ex = json.load(open(path))
 if len(ex) < 5:
     print(f"examples due: only {len(ex)}"); sys.exit(0)

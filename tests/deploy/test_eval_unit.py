@@ -111,15 +111,22 @@ def test_examples_due_when_missing(tmp_path):
 
 
 def test_examples_due_when_built_by_a_fallback_model(tmp_path):
-    assert _examples_due(tmp_path, [_ex()] * 4 + [_ex("gemini:gemini-3.5-flash-lite")])[0]
+    assert _examples_due(tmp_path, [_ex()] * 4 + [_ex("gemini:gemini-3.5-flash-lite")], 1)[0]
 
 
 def test_examples_due_when_one_has_no_citations(tmp_path):
-    assert _examples_due(tmp_path, [_ex()] * 4 + [_ex(cites=0)])[0]
+    assert _examples_due(tmp_path, [_ex()] * 4 + [_ex(cites=0)], age_days=1)[0]
 
 
 def test_examples_due_when_fewer_than_five(tmp_path):
-    assert _examples_due(tmp_path, [_ex()] * 3)[0]
+    assert _examples_due(tmp_path, [_ex()] * 3, age_days=1)[0]
+
+
+def test_examples_rebuilt_at_most_once_a_day(tmp_path):
+    # The timer checks hourly: a weak set built 1 hour ago waits for tomorrow's quota
+    # instead of spending the top model's small daily quota again every hour.
+    due, out = _examples_due(tmp_path, [_ex()] * 4 + [_ex(cites=0)], age_days=1 / 24)
+    assert not due and "built today" in out
 
 
 def test_examples_not_due_when_top_models_answered_with_citations(tmp_path):
