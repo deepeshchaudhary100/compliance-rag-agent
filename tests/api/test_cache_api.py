@@ -213,3 +213,15 @@ def test_source_upload_needs_admin(env):
     c, _, _, app = env
     r = c.post("/admin/sources/pci-dss-v4", files={"file": ("x.pdf", b"%PDF-1", "application/pdf")})
     assert r.status_code in (401, 403)
+
+
+def test_usage_page_shows_index_build_progress(env, tmp_path):
+    import json
+
+    c, _, _, app = env
+    idx = tmp_path / "index"
+    idx.mkdir(exist_ok=True)
+    (idx / "progress.json").write_text(json.dumps({"embedded": 300, "total": 764}))
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "Index being rebuilt" in page and "300 of 764" in page

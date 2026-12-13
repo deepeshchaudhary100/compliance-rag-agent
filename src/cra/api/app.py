@@ -494,8 +494,18 @@ def create_app(
                     "<input type='file' name='file' accept='application/pdf' required> "
                     "<button type='submit'>Upload</button></form></td></tr>"
                 )
+        building = ""
+        try:
+            prog = json.loads((settings.index_dir / "progress.json").read_text())
+            if prog.get("embedded", 0) < prog.get("total", 0):
+                building = (
+                    f"<p><b>Index being rebuilt</b>: {prog['embedded']} of {prog['total']} "
+                    "chunks embedded. Chat is paused until it completes.</p>"
+                )
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
         sources_html = (
-            "<h1>Indexed sources</h1><table><thead><tr><th>Source</th><th>Chunks</th>"
+            f"<h1>Indexed sources</h1>{building}<table><thead><tr><th>Source</th><th>Chunks</th>"
             "<th>With a control id</th><th>Note</th></tr></thead>"
             f"<tbody>{''.join(src_rows)}</tbody></table>"
         )
