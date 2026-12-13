@@ -357,6 +357,41 @@ def create_app(
     def metrics(_: Annotated[None, Depends(require_admin)]):
         return Response(get_ledger().prometheus(), media_type="text/plain; version=0.0.4")
 
+    @app.post("/admin/sources/{source_id}", include_in_schema=False)
+    async def upload_source(
+        request: Request,
+        source_id: str,
+        _: Annotated[None, Depends(require_admin)],
+        file: Annotated[UploadFile, File()],
+    ):
+        """Owner uploads a source PDF the server cannot fetch itself (PCI DSS needs a
+        licence click; RBI's site answers servers with an HTML page). The next ops run
+        rebuilds the index from it and then reruns the eval."""
+        from cra.corpus.models import load_sources
+
+        access_routes.check_origin(settings, request)
+        sources = {s.id: s for s in load_sources(Path("sources.yaml"))}
+        if source_id not in sources:
+            raise HTTPException(400, "Unknown source.")
+        data = await file.read(60 * 1024 * 1024 + 1)
+        if len(data) > 60 * 1024 * 1024:
+            raise HTTPException(400, "File is larger than 60 MB.")
+        if not data.startswith(b"%PDF-"):
+            raise HTTPException(400, "Not a PDF (the file does not start with %PDF-).")
+        raw = settings.raw_dir
+        raw.mkdir(parents=True, exist_ok=True)
+        tmp = raw / f".{source_id}.upload"
+        tmp.write_bytes(data)
+        tmp.replace(raw / f"{source_id}.pdf")
+        (raw / "reindex-requested").touch()
+        log.info("source_uploaded", source=source_id, bytes=len(data))
+        return {
+            "saved": f"{source_id}.pdf",
+            "bytes": len(data),
+            "next": "The index is rebuilt at the next hourly ops run (or within a minute "
+            "when the reindex watcher is on), then the eval runs again.",
+        }
+
     @app.get("/admin/usage", include_in_schema=False)
     def usage_page(_: Annotated[None, Depends(require_admin)]):
         import html
@@ -453,7 +488,11 @@ def create_app(
             else:
                 src_rows.append(
                     f"<tr><td>{esc(sid)}</td><td>0</td><td>0</td><td><b>not in the index</b>: "
-                    "its golden questions cannot be found</td></tr>"
+                    "its golden questions cannot be found. Upload its PDF: "
+                    f"<form method='post' action='/admin/sources/{esc(sid)}' "
+                    "enctype='multipart/form-data' style='display:inline'>"
+                    "<input type='file' name='file' accept='application/pdf' required> "
+                    "<button type='submit'>Upload</button></form></td></tr>"
                 )
         sources_html = (
             "<h1>Indexed sources</h1><table><thead><tr><th>Source</th><th>Chunks</th>"

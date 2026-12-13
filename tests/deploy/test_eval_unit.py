@@ -153,3 +153,19 @@ def test_sync_enables_timers_every_run_not_only_when_a_unit_changed():
     tail = body[body.index("ensure_units") :]
     assert "if [[ $units == 1 ]]" not in tail.split("\n")[0]
     assert "ensure_units" in body.split("done", 1)[1]
+
+
+def test_reindex_runs_first_and_is_triggered_by_the_upload_flag():
+    raw = (ROOT / "deploy/systemd/cra-eval.service").read_text()
+    assert raw.index("--reindex-if-requested") < raw.index("--examples-if-due")
+    path = _unit("cra-reindex.path")
+    assert path["Path"]["PathExists"] == "/opt/cra/data/raw/reindex-requested"
+    assert path["Path"]["Unit"] == "cra-eval.service"
+    script = SCRIPT.read_text()
+    # a rebuilt index invalidates the last eval: one is requested after the rebuild
+    body = script[script.index("--reindex-if-requested)") :]
+    assert "scripts/ingest.py" in body.split(";;")[0]
+    assert "run-requested" in body.split(";;")[0]
+    ops = (ROOT / "deploy/ops.sh").read_text()
+    assert "deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path" in ops
+    assert "cra-reindex.path" in ops[ops.index("ensure_units() {") :]

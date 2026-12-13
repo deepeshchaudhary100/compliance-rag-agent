@@ -1,0 +1,9 @@
+[Unit]
+Description=Rebuild the index soon after the owner uploads a source PDF on /admin/usage
+
+[Path]
+PathExists=/opt/cra/data/raw/reindex-requested
+Unit=cra-eval.service
+
+[Install]
+WantedBy=multi-user.target

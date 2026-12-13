@@ -85,6 +85,23 @@ cleanup() {
 case ${1:-} in
   --check-due) check_due "$2"; exit ;;
   --check-examples-due) check_examples_due "$2" "$3"; exit ;;
+  --reindex-if-requested)
+    # The owner uploaded a source PDF on /admin/usage: rebuild the index from data/raw
+    # (cached embeddings are reused, so only new chunks are embedded), then rerun the
+    # eval, whose results described the old index.
+    [[ -f /opt/cra/data/raw/reindex-requested ]] || exit 0
+    cd /opt/cra
+    exec 9>/run/cra-eval.lock
+    flock -n 9 || { echo "an eval is running; reindex next time" >&2; exit 0; }
+    rm -f data/raw/reindex-requested
+    if docker compose run --rm -T app python scripts/ingest.py </dev/null; then
+      rm -f data/eval/checkpoint.jsonl
+      touch data/eval/run-requested
+    else
+      touch data/raw/reindex-requested   # try again at the next run
+      exit 1
+    fi
+    exit 0 ;;
   --examples-if-due)
     check_examples_due /opt/cra/data /opt/cra/docker-compose.yml || exit 0
     cd /opt/cra

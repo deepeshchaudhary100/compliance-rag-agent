@@ -176,3 +176,40 @@ def test_usage_page_lists_indexed_sources(env):
     assert "Indexed sources" in page and "nist-800-53r5" in page and "120" in page
     # A golden-set source with no chunks is called out: it cannot be found at all.
     assert "pci-dss-v4" in page and "not in the index" in page
+
+
+def test_owner_uploads_a_missing_source_pdf_and_a_reindex_is_requested(env, tmp_path):
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    pdf = b"%PDF-1.7\n" + b"x" * 100
+    r = admin.post("/admin/sources/pci-dss-v4", files={"file": ("pci.pdf", pdf, "application/pdf")})
+    assert r.status_code == 200, r.text
+    assert (tmp_path / "raw" / "pci-dss-v4.pdf").read_bytes() == pdf
+    assert (tmp_path / "raw" / "reindex-requested").exists()
+
+
+def test_source_upload_refuses_non_pdf_and_unknown_sources(env, tmp_path):
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    html = b"<!DOCTYPE html><html></html>"
+    assert (
+        admin.post(
+            "/admin/sources/rbi-itgrcap", files={"file": ("x.pdf", html, "application/pdf")}
+        ).status_code
+        == 400
+    )
+    assert admin.post(
+        "/admin/sources/../../etc", files={"file": ("x.pdf", b"%PDF-1", "application/pdf")}
+    ).status_code in (400, 404)
+    assert (
+        admin.post(
+            "/admin/sources/not-a-source", files={"file": ("x.pdf", b"%PDF-1", "application/pdf")}
+        ).status_code
+        == 400
+    )
+
+
+def test_source_upload_needs_admin(env):
+    c, _, _, app = env
+    r = c.post("/admin/sources/pci-dss-v4", files={"file": ("x.pdf", b"%PDF-1", "application/pdf")})
+    assert r.status_code in (401, 403)
