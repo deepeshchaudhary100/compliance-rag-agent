@@ -31,6 +31,7 @@ def _chain(name):
 
 def test_chat_starts_on_groq_and_keeps_the_strong_gemini_models_for_batch_jobs():
     chat, batch = _chain("MODEL_CHAIN"), _chain("BATCH_MODEL_CHAIN")
+    assert len(batch) == 11
     strong = {
         "gemini:gemini-4-hydrogen",
         "gemini:gemini-3.8-flash",
@@ -60,10 +61,14 @@ def test_for_eval_uses_the_eval_chain():
     ]
 
 
-def test_eval_chain_is_only_the_strong_gemini_models():
-    assert _chain("EVAL_MODEL_CHAIN") == [
-        "gemini:gemini-4-hydrogen",
-        "gemini:gemini-3.8-flash",
-        "gemini:gemini-3.6-flash",
-        "gemini:gemini-3-flash-preview",
-    ]
+def test_user_chat_uses_no_gemini_chat_model():
+    # Every Gemini model's quota is kept for the eval and the public examples.
+    assert all(e.startswith("groq:") for e in _chain("MODEL_CHAIN"))
+
+
+def test_eval_uses_every_model_strong_gemini_first():
+    # No separate eval chain: the eval runs on the batch chain, which has every model.
+    text = (ROOT / "docker-compose.yml").read_text()
+    assert "EVAL_MODEL_CHAIN" not in text
+    batch = set(_chain("BATCH_MODEL_CHAIN"))
+    assert set(_chain("MODEL_CHAIN")) <= batch

@@ -413,9 +413,10 @@ def create_app(
         else:
             latest = f"<p>No eval results yet.</p>{queued}"
         latest += (
-            "<p><small>The eval is checked hourly and runs on the strong Gemini models when "
+            "<p><small>The eval is checked hourly and runs on every model (strong Gemini "
+            "first) when "
             "one is due: no results, results that fell back to keyword search, or results "
-            "older than 7 days. When their daily quota runs out it pauses and resumes next "
+            "older than 7 days. If every model is out of quota it pauses and resumes next "
             "hour from its checkpoint.</small></p>"
         )
         body = (

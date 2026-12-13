@@ -7,8 +7,8 @@
 # checkpoint is removed once the results are written.
 #
 # cra-eval.timer runs `run-eval.sh --examples-if-due` then `run-eval.sh --if-due` every
-# hour. The eval uses only the strong Gemini models (EVAL_MODEL_CHAIN); when their daily
-# quota runs out it pauses and the next hour resumes from the checkpoint (examples first: they need the top model).
+# hour. The eval uses every model (BATCH_MODEL_CHAIN, strong Gemini first); if all are out
+# of quota it pauses and the next hour resumes from the checkpoint (examples first: they need the top model).
 # An eval is due when there are no results, the last ones fell back to BM25 (embedding
 # quota), they are older than 7 days, or data/eval/run-requested exists. Otherwise it
 # does nothing, so the daily quota stays for users.
