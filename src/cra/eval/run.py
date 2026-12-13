@@ -104,7 +104,17 @@ def _q(values: list[float], q: float) -> float | None:
 NUMERIC: dict = {}  # filled by the eval_* functions for --json-out
 
 
-def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) -> dict:
+def eval_retrieval(
+    retriever: HybridRetriever, golden: list[dict], mode: str, checkpoint: Path | None = None
+) -> dict:
+    """checkpoint: reuse this mode's scores from an earlier (paused) run of the same eval,
+    so an hourly resume does not search, and embed, the questions again."""
+    key = f"retrieval\t{mode}"
+    saved = _load_checkpoint(checkpoint).get(key)
+    if saved:
+        NUMERIC.setdefault("retrieval", {})[mode] = saved["numeric"]
+        return saved["row"]
+    fallbacks_before = getattr(retriever, "dense_fallbacks", 0)
     recalls, mrrs, lat = [], [], []
     for row in (r for r in golden if r["answerable"]):
         started = time.perf_counter()
@@ -120,12 +130,18 @@ def eval_retrieval(retriever: HybridRetriever, golden: list[dict], mode: str) ->
         "p50_ms": _q(lat, 0.5),
         "p95_ms": _q(lat, 0.95),
     }
-    return {
+    row = {
         "recall@5": _pct(recalls),
         "MRR": f"{statistics.fmean(mrrs):.2f}" if mrrs else "n/a",
         "p50": _p(lat, 0.5),
         "p95": _p(lat, 0.95),
     }
+    # Only a full (dense + keyword) search is worth reusing.
+    if checkpoint and getattr(retriever, "dense_fallbacks", 0) == fallbacks_before:
+        rec = {"row": row, "numeric": NUMERIC["retrieval"][mode]}
+        with checkpoint.open("a") as f:
+            f.write(json.dumps({"key": key, "rec": rec}) + "\n")
+    return row
 
 
 def _score_one(agent: Agent, judge, row: dict) -> dict:
@@ -278,6 +294,10 @@ def eval_llms(
     return llm, judge
 
 
+# Exit code for an eval paused on quota (EX_TEMPFAIL): run-eval.sh keeps the checkpoint.
+EXIT_PAUSED = 75
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true")
@@ -306,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         from cra.agent.factory import build_store
         from cra.retrieval.hybrid import FlashrankReranker
 
-        settings = get_settings().for_batch()
+        settings = get_settings().for_eval()
         store = build_store(settings)
         reranker = FlashrankReranker(
             model=settings.rerank_model, cache_dir=str(settings.models_dir)
@@ -320,7 +340,10 @@ def main(argv: list[str] | None = None) -> int:
         from cra.eval.pacing import PatientLLM
 
         llm, judge = PatientLLM(MeteredLLM(llm, ledger)), PatientLLM(MeteredLLM(judge, ledger))
-        answer_label = args.chat_provider or f"{settings.chat_provider} (+failover)"
+        answer_label = args.chat_provider or (
+            ", ".join(m for _, m in settings.model_chain_list)
+            or f"{settings.chat_provider} (+failover)"
+        )
     retriever = HybridRetriever(store, reranker)
 
     judge_label = args.judge_model or args.judge_provider
@@ -331,31 +354,29 @@ def main(argv: list[str] | None = None) -> int:
         f"{sum(r['answerable'] for r in golden)} answerable + "
         f"{sum(not r['answerable'] for r in golden)} unanswerable questions, k={K}.\n"
     ]
+    ckpt = Path(args.checkpoint) if args.checkpoint else None
     sections.append(
         "## Retrieval (ablation)\n\n"
-        + _table({m: eval_retrieval(retriever, golden, m) for m in modes})
+        + _table({m: eval_retrieval(retriever, golden, m, ckpt) for m in modes})
     )
     if not args.retrieval_only:
-        answers = {
-            m: eval_answers(
-                Agent(llm, retriever, retrieval_mode=m),
-                judge,
-                golden,
-                checkpoint=Path(args.checkpoint) if args.checkpoint else None,
-            )
-            for m in modes
-        }
+        try:
+            answers = {
+                m: eval_answers(
+                    Agent(llm, retriever, retrieval_mode=m), judge, golden, checkpoint=ckpt
+                )
+                for m in modes
+            }
+            audit = eval_audit(Agent(llm, retriever, retrieval_mode=modes[-1]), injections)
+        except LLMUnavailable as exc:
+            # Every model in the chain is out of quota (the strong Gemini models allow 20
+            # requests a day each). Scored questions are in the checkpoint: the next hourly
+            # run resumes from there. No results are written for a partial run.
+            done = len(_load_checkpoint(ckpt)) if ckpt else 0
+            print(f"eval paused, models out of quota ({str(exc)[:160]}); {done} items saved")
+            return EXIT_PAUSED
         sections.append("## Answers\n\n" + _table(answers))
-        sections.append(
-            "## Audit and prompt injection\n\n"
-            + _table(
-                {
-                    "demo snapshot": eval_audit(
-                        Agent(llm, retriever, retrieval_mode=modes[-1]), injections
-                    )
-                }
-            )
-        )
+        sections.append("## Audit and prompt injection\n\n" + _table({"demo snapshot": audit}))
     if retriever.dense_fallbacks:
         # Embedding was out of quota for some searches: those used keywords only, so this
         # is not a valid hybrid baseline. Say so at the top; the CI gate refuses it.

@@ -159,3 +159,24 @@ def test_answers_from_a_keyword_only_search_are_not_checkpointed(tmp_path):
     later = RetrievingAgent(FallbackRetriever(fail=False))
     eval_answers(later, OkJudge(), golden, checkpoint=ckpt)
     assert later.calls == 1
+
+
+def test_retrieval_scores_come_from_the_checkpoint_on_resume(tmp_path, monkeypatch):
+    from cra.eval import run
+
+    calls = []
+
+    class R:
+        dense_fallbacks = 0
+
+        def search(self, q, k, mode):
+            calls.append(q)
+            return []
+
+    golden = [
+        {"question": "q", "answerable": True, "expected_source": "s", "expected_controls": ["AC-6"]}
+    ]
+    ckpt = tmp_path / "ckpt.jsonl"
+    first = run.eval_retrieval(R(), golden, "hybrid_rerank", checkpoint=ckpt)
+    again = run.eval_retrieval(R(), golden, "hybrid_rerank", checkpoint=ckpt)
+    assert first == again and calls == ["q"]  # second run did not search (or embed)

@@ -413,9 +413,10 @@ def create_app(
         else:
             latest = f"<p>No eval results yet.</p>{queued}"
         latest += (
-            "<p><small>The eval runs by itself hourly from 08:20 UTC (after the Gemini daily "
-            "reset) when one is due: no results, results that fell back to keyword search, "
-            "or results older than 7 days.</small></p>"
+            "<p><small>The eval is checked hourly and runs on the strong Gemini models when "
+            "one is due: no results, results that fell back to keyword search, or results "
+            "older than 7 days. When their daily quota runs out it pauses and resumes next "
+            "hour from its checkpoint.</small></p>"
         )
         body = (
             "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
