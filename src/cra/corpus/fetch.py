@@ -15,8 +15,13 @@ def fetch_source(source: Source, raw_dir: Path, get: Callable[[str], bytes]) -> 
     messages = []
     for dest, url in source_files(raw_dir, source):
         if dest.exists():
-            messages.append(f"[skip] {dest.name} already present")
-            continue
+            if dest.suffix == ".pdf" and not looks_like_pdf(dest.read_bytes()[:1024]):
+                # An earlier fetch saved a web page (bot check, moved document): refetch.
+                dest.unlink()
+                messages.append(f"[refetch] {dest.name} was a web page, not a PDF")
+            else:
+                messages.append(f"[skip] {dest.name} already present")
+                continue
         if source.fetch == "manual":
             messages.append(f"[manual] {source.id}: download from {url} and save as {dest}")
             continue
