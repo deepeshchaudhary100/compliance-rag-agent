@@ -498,9 +498,15 @@ def create_app(
         try:
             prog = json.loads((settings.index_dir / "progress.json").read_text())
             if prog.get("embedded", 0) < prog.get("total", 0):
+                meanwhile = (
+                    "Chat answers from the indexed chunks meanwhile; the rest is embedded "
+                    "hourly as the embedding quota allows."
+                    if counts
+                    else "Chat is paused until it completes."
+                )
                 building = (
                     f"<p><b>Index being rebuilt</b>: {prog['embedded']} of {prog['total']} "
-                    "chunks embedded. Chat is paused until it completes.</p>"
+                    f"chunks embedded. {meanwhile}</p>"
                 )
         except (OSError, ValueError, KeyError, TypeError):
             pass

@@ -146,11 +146,14 @@ class _Failing(FakeEmbedder):
         raise LLMUnavailable("quota")
 
 
-def test_failed_rebuild_is_not_ready(tmp_path):
+def test_failed_rebuild_keeps_the_old_index_serving(tmp_path):
+    # Was: a failed rebuild left no index, so chat stopped until the quota reset.
     IndexStore(tmp_path, FakeEmbedder()).build(_chunks(["a b", "c d"]))
     with pytest.raises(LLMUnavailable):
         IndexStore(tmp_path, _Failing()).build(_chunks(["e f"]))
-    assert IndexStore(tmp_path, FakeEmbedder()).is_ready() is False
+    store = IndexStore(tmp_path, FakeEmbedder())
+    assert store.is_ready() is True
+    assert store.dense_search("a b", k=5)  # the old chunks still answer
 
 
 def test_rebuild_reuses_cached_embeddings(tmp_path):

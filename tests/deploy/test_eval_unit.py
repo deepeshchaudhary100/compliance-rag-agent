@@ -169,3 +169,15 @@ def test_reindex_runs_first_and_is_triggered_by_the_upload_flag():
     ops = (ROOT / "deploy/ops.sh").read_text()
     assert "deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path" in ops
     assert "cra-reindex.path" in ops[ops.index("ensure_units() {") :]
+
+
+def test_not_due_while_the_index_is_only_partly_built(tmp_path):
+    (tmp_path / "index").mkdir()
+    (tmp_path / "index" / "partial.json").write_text("{}")
+    due, out = _due(tmp_path, requested=True)
+    assert not due and "partly" in out
+
+
+def test_partial_reindex_is_not_a_failure():
+    # rc 4: part of the index embedded, the rest waits for quota; retried next hour.
+    assert "4)" in SCRIPT.read_text()

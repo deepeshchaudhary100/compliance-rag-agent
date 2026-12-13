@@ -22,6 +22,7 @@ EVAL_DIR=/opt/cra/data/eval
 # Exit 0 when an eval is due for the results in $1, else print why not and exit 1.
 check_due() {
   local dir=$1
+  [[ -f $dir/../index/partial.json ]] && { echo "not due: index only partly built"; return 1; }
   [[ -f $dir/run-requested ]] && { echo "due: requested"; return 0; }
   [[ -f $dir/results.json ]] || { echo "due: no results yet"; return 0; }
   python3 - "$dir/results.json" <<'PY'
@@ -99,6 +100,7 @@ case ${1:-} in
     case $rc in
       0) rm -f data/eval/checkpoint.jsonl; touch data/eval/run-requested ;;
       3) ;;
+      4) echo "index partly rebuilt (embedding quota); the rest next hour" ;;
       *) exit "$rc" ;;
     esac
     exit 0 ;;
