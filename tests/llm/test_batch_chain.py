@@ -1,0 +1,47 @@
+"""Showcase jobs (eval, public examples) use the strong Gemini models; user chat does not."""
+
+import re
+from pathlib import Path
+
+from cra.config import Settings
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_for_batch_swaps_in_the_batch_chain():
+    s = Settings(
+        _env_file=None,
+        model_chain="groq:openai/gpt-oss-120b",
+        batch_model_chain="gemini:gemini-4-hydrogen,groq:openai/gpt-oss-120b",
+    )
+    batch = s.for_batch()
+    assert batch.model_chain_list[0] == ("gemini", "gemini-4-hydrogen")
+    assert s.model_chain_list[0] == ("openai_compat", "openai/gpt-oss-120b")  # unchanged
+
+
+def test_for_batch_without_a_batch_chain_keeps_the_chat_chain():
+    s = Settings(_env_file=None, model_chain="groq:openai/gpt-oss-120b")
+    assert s.for_batch().model_chain == s.model_chain
+
+
+def _chain(name):
+    text = (ROOT / "docker-compose.yml").read_text()
+    return re.search(r"\$\{" + name + r":-([^}]+)\}", text).group(1).split(",")
+
+
+def test_chat_starts_on_groq_and_keeps_the_strong_gemini_models_for_batch_jobs():
+    chat, batch = _chain("MODEL_CHAIN"), _chain("BATCH_MODEL_CHAIN")
+    strong = {
+        "gemini:gemini-4-hydrogen",
+        "gemini:gemini-3.8-flash",
+        "gemini:gemini-3.6-flash",
+        "gemini:gemini-3-flash-preview",
+    }
+    assert chat[0].startswith("groq:")
+    assert not strong & set(chat)
+    assert batch[:4] == [
+        "gemini:gemini-4-hydrogen",
+        "gemini:gemini-3.8-flash",
+        "gemini:gemini-3.6-flash",
+        "gemini:gemini-3-flash-preview",
+    ]

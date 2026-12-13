@@ -25,7 +25,7 @@ QUESTIONS = [
 
 
 def main() -> int:
-    settings = get_settings()
+    settings = get_settings().for_batch()
     agent = build_agent(settings)
     # Same ledger as /api/chat, so these calls show on /admin/usage too.
     ledger = UsageLedger(settings.data_dir / "ops.db", prices=settings.model_price_map)

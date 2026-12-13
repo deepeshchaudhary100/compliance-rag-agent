@@ -306,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         from cra.agent.factory import build_store
         from cra.retrieval.hybrid import FlashrankReranker
 
-        settings = get_settings()
+        settings = get_settings().for_batch()
         store = build_store(settings)
         reranker = FlashrankReranker(
             model=settings.rerank_model, cache_dir=str(settings.models_dir)
