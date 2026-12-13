@@ -37,7 +37,17 @@ def build_chat(
     measures exactly one model.
     """
     if provider is None and fallback is _UNSET and settings.model_chain_list:
-        return _build_from_chain(settings)
+        chat = _build_from_chain(settings)
+        reserve = settings.eval_reserve_model.strip()
+        if reserve and settings.gemini_api_key:
+            prov, _, model = reserve.partition(":")
+            reserve_llm = (
+                GeminiChat(settings, model=model)
+                if prov == "gemini"
+                else OpenAICompatChat(settings, model=model)
+            )
+            return EvalReserve(chat, reserve_llm, settings.data_dir / "eval")
+        return chat
     primary = provider or settings.chat_provider
     backup = settings.fallback_provider if fallback is _UNSET else fallback
     members: list[LLMClient] = [_single(settings, primary)]
@@ -103,3 +113,25 @@ def _build_from_chain(settings: Settings) -> LLMClient:
         labels=labels,
         store=_cooldown_store(settings),
     )
+
+
+class EvalReserve:
+    """User chat that steps aside while an eval runs or is paused on quota.
+
+    The eval may use every model; while it is in progress (data/eval/running, or a
+    checkpoint left by a paused run) chat answers only with the reserve model, so the
+    other models' quota goes to the eval. Back to the normal chain once it finishes.
+    """
+
+    def __init__(self, chat: LLMClient, reserve: LLMClient, eval_dir):
+        self._chat, self._reserve, self._dir = chat, reserve, eval_dir
+
+    def _eval_in_progress(self) -> bool:
+        return (self._dir / "running").exists() or (self._dir / "checkpoint.jsonl").exists()
+
+    def generate(self, messages, tools):
+        llm = self._reserve if self._eval_in_progress() else self._chat
+        return llm.generate(messages, tools)
+
+    def __getattr__(self, name):
+        return getattr(self._chat, name)
