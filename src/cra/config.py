@@ -33,7 +33,9 @@ class Settings(BaseSettings):
     openai_compat_api_key: str | None = None
     openai_compat_model: str = "openai/gpt-oss-120b"
     # Seconds to keep sending chat to the fallback after the primary fails.
-    failover_cooldown_s: float = 300.0
+    # Sit-out after an error with no provider reset time (503/504 spikes clear in about a
+    # minute). Quota limits use the provider's own reset time instead.
+    failover_cooldown_s: float = 60.0
     # Ordered model chain, best first: comma-separated provider:model, provider being
     # gemini, groq or openai_compat (groq = the OpenAI-compatible endpoint above). When set
     # it replaces CHAT_MODEL / the fallback settings for the app; entries whose provider has

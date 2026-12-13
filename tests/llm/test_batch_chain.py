@@ -31,7 +31,9 @@ def _chain(name):
 
 def test_chat_starts_on_groq_and_keeps_the_strong_gemini_models_for_batch_jobs():
     chat, batch = _chain("MODEL_CHAIN"), _chain("BATCH_MODEL_CHAIN")
-    assert len(batch) == 11
+    assert len(batch) == 10
+    # retired: 404 'no longer available to new users'
+    assert "gemini:gemini-2.5-flash-lite" not in batch
     strong = {
         "gemini:gemini-4-hydrogen",
         "gemini:gemini-3.8-flash",
