@@ -401,7 +401,17 @@ def create_app(
             )
 
         chat_entries = settings.model_chain_list or [tuple(k.split(":", 1)) for k in cooling]
-        chain = "<h2>User chat</h2>" + chain_table(chat_entries)
+        chain = "<h2>User chat</h2>"
+        reserve = settings.eval_reserve_model.strip()
+        if reserve:
+            from cra.llm.providers import eval_pending
+
+            if eval_pending(settings.data_dir / "eval"):
+                chain += (
+                    f"<p><b>Now answering with {esc(reserve)} only</b>: the eval is not "
+                    "complete yet, so the other models' quota is kept for it.</p>"
+                )
+        chain += chain_table(chat_entries)
         batch = settings.for_batch()
         if batch is not settings:
             chain += "<h2>Eval and public examples</h2>" + chain_table(batch.model_chain_list)

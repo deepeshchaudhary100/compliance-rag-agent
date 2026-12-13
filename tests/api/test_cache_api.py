@@ -53,6 +53,7 @@ def env(tmp_path):
         admin_owner_session=False,  # owner gate: tests/api/test_access_flow.py
         model_chain="gemini:m1",
         batch_model_chain="gemini:strong,gemini:m1",
+        eval_reserve_model="gemini:gemma",
     )
     access = AccessStore(tmp_path / "app.db", owner_email=OWNER, default_limit=1)
     oauth, agent, store = FakeOAuth(), CountingAgent(), Store()
@@ -128,6 +129,7 @@ def test_usage_page_shows_model_chain_status(env, tmp_path):
     # The eval/examples chain shows too, with its own models and the shared cooldowns.
     assert "User chat" in page and "Eval and public examples" in page
     assert "gemini:strong" in page and page.count("429 per day") == 2
+    assert "Now answering with gemini:gemma only" in page  # no valid eval yet
 
 
 def test_usage_page_shows_the_latest_eval(env, tmp_path):
