@@ -25,10 +25,12 @@ def test_service_runs_the_eval_when_due_and_cleans_up_stale_containers():
     assert svc["ExecStopPost"].endswith("run-eval.sh --cleanup")
 
 
-def test_timer_fires_after_the_gemini_daily_reset():
+def test_timer_fires_after_the_gemini_daily_reset_and_retries_through_the_day():
     timer = _unit("cra-eval.timer")["Timer"]
-    # Gemini free quotas reset at midnight Pacific: 08:00 UTC in winter, 07:00 in summer
-    assert timer["OnCalendar"] == "*-*-* 08:20:00 UTC"
+    # Gemini free quotas reset at midnight Pacific: 08:00 UTC in winter, 07:00 in summer.
+    # Hourly after that, so a due eval missed at 08:20 still runs the same day; when
+    # nothing is due each check exits at once.
+    assert timer["OnCalendar"] == "*-*-* 08..20:20:00 UTC"
     assert timer["Persistent"] == "true"
 
 
@@ -67,6 +69,12 @@ def test_due_when_the_last_results_fell_back_to_bm25(tmp_path):
 
 def test_due_when_the_results_are_a_week_old(tmp_path):
     assert _due(tmp_path, {"dense_fallbacks": 0}, age_days=8)[0]
+
+
+def test_due_when_results_predate_fallback_tracking(tmp_path):
+    # Results written before dense_fallbacks was recorded cannot prove a full search.
+    due, out = _due(tmp_path, {"retrieval": {}}, age_days=0)
+    assert due and "fallback" in out
 
 
 def test_due_when_requested(tmp_path):
