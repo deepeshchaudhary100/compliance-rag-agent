@@ -381,40 +381,51 @@ def create_app(
 
         cooling = {r["model"]: r for r in CooldownStore(settings.data_dir / "ops.db").status()}
 
-        def chain_table(entries: list[tuple[str, str]]) -> str:
-            rows = []
-            for i, label in enumerate([f"{p}:{m}" for p, m in entries], start=1):
-                c = cooling.get(label)
-                if c and c["active"]:
-                    mins = c["seconds_left"] // 60
-                    state = f"sitting out, back in {mins // 60} h {mins % 60} min"
-                    why = esc(c["reason"] or "")
-                else:
-                    state, why = "available", ""
-                rows.append(
-                    f"<tr><td>{i}</td><td>{esc(label)}</td><td>{state}</td>"
-                    f"<td><small>{why}</small></td></tr>"
-                )
-            return (
-                "<table><thead><tr><th>#</th><th>Model</th><th>Status</th><th>Last reason"
-                f"</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
-            )
-
-        chat_entries = settings.model_chain_list or [tuple(k.split(":", 1)) for k in cooling]
-        chain = "<h2>User chat</h2>"
+        # One table of every model: the eval/examples chain order, then any chat-only ones.
+        chat_labels = [f"{p}:{m}" for p, m in settings.model_chain_list] or list(cooling)
+        batch_labels = [f"{p}:{m}" for p, m in settings.for_batch().model_chain_list]
+        has_batch = batch_labels != chat_labels
+        order = batch_labels + [m for m in chat_labels if m not in batch_labels]
         reserve = settings.eval_reserve_model.strip()
+        pending = False
         if reserve:
             from cra.llm.providers import eval_pending
 
-            if eval_pending(settings.data_dir / "eval"):
-                chain += (
-                    f"<p><b>Now answering with {esc(reserve)} only</b>: the eval is not "
-                    "complete yet, so the other models' quota is kept for it.</p>"
-                )
-        chain += chain_table(chat_entries)
-        batch = settings.for_batch()
-        if batch is not settings:
-            chain += "<h2>Eval and public examples</h2>" + chain_table(batch.model_chain_list)
+            pending = eval_pending(settings.data_dir / "eval")
+
+        def used_for(label: str) -> str:
+            in_chat, in_batch = label in chat_labels, label in batch_labels and has_batch
+            if pending and label == reserve:
+                return "user chat (until the eval is done) + eval" if in_batch else "user chat"
+            if pending and in_chat:
+                return "reserved for eval and examples" if in_batch else "paused for the eval"
+            if in_chat and in_batch:
+                return "user chat + eval and examples"
+            return "user chat" if in_chat else "eval and examples only"
+
+        rows = []
+        for i, label in enumerate(order, start=1):
+            c = cooling.get(label)
+            if c and c["active"]:
+                mins = c["seconds_left"] // 60
+                state = f"sitting out, back in {mins // 60} h {mins % 60} min"
+                why = esc(c["reason"] or "")
+            else:
+                state, why = "available", ""
+            rows.append(
+                f"<tr><td>{i}</td><td>{esc(label)}</td><td>{esc(used_for(label))}</td>"
+                f"<td>{state}</td><td><small>{why}</small></td></tr>"
+            )
+        chain = ""
+        if pending:
+            chain += (
+                f"<p><b>User chat now answers with {esc(reserve)} only</b>: the eval is not "
+                "complete yet, so every other model's quota is reserved for it.</p>"
+            )
+        chain += (
+            "<table><thead><tr><th>#</th><th>Model</th><th>Used for now</th><th>Status</th>"
+            f"<th>Last reason</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
+        )
         eval_dir = settings.data_dir / "eval"
         results = eval_dir / "results.md"
         queued = (
@@ -445,8 +456,8 @@ def create_app(
             "<p><a href='/admin'>← Admin</a></p>"
             "<h1>Model chain</h1><p>Best first. A model that hits a limit sits out until its "
             "provider says it is back (retry delay, rate-limit reset or the daily reset), "
-            "then is used again by itself. Cooldowns are shared: a model out of quota sits "
-            f"out in both chains.</p>{chain}"
+            "then is used again by itself. Order: the eval and examples chain, strong Gemini "
+            f"first. Search embeddings use Gemini embedding.</p>{chain}"
             f"<h1>Latest eval</h1>{latest}"
             "<h1>Usage, last 14 days</h1>"
             "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"

@@ -51,8 +51,8 @@ def env(tmp_path):
         terms_version=VERSION,
         default_daily_limit=1,
         admin_owner_session=False,  # owner gate: tests/api/test_access_flow.py
-        model_chain="gemini:m1",
-        batch_model_chain="gemini:strong,gemini:m1",
+        model_chain="gemini:m1,gemini:gemma",
+        batch_model_chain="gemini:strong,gemini:m1,gemini:gemma",
         eval_reserve_model="gemini:gemma",
     )
     access = AccessStore(tmp_path / "app.db", owner_email=OWNER, default_limit=1)
@@ -126,10 +126,11 @@ def test_usage_page_shows_model_chain_status(env, tmp_path):
     page = admin.get("/admin/usage").text
     assert "Model chain" in page and "gemini:m1" in page
     assert "sitting out, back in 1 h" in page and "429 per day" in page
-    # The eval/examples chain shows too, with its own models and the shared cooldowns.
-    assert "User chat" in page and "Eval and public examples" in page
-    assert "gemini:strong" in page and page.count("429 per day") == 2
-    assert "Now answering with gemini:gemma only" in page  # no valid eval yet
+    # One table of every model, saying what each is used for right now.
+    assert "gemini:strong" in page and page.count("429 per day") == 1
+    assert "Used for now" in page
+    assert "reserved for eval and examples" in page  # no valid eval yet: chat steps aside
+    assert "user chat (until the eval is done) + eval" in page  # gemma, the reserve
 
 
 def test_usage_page_shows_the_latest_eval(env, tmp_path):
