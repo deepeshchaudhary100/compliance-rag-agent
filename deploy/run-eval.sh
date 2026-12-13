@@ -50,7 +50,7 @@ import json, os, re, sys, time
 path, compose = sys.argv[1], sys.argv[2]
 if not os.path.exists(path):
     print("examples due: none yet"); sys.exit(0)
-chain = re.search(r"\$\{MODEL_CHAIN:-([^}]+)\}", open(compose).read()).group(1).split(",")
+chain = re.search(r"\$\{BATCH_MODEL_CHAIN:-([^}]+)\}", open(compose).read()).group(1).split(",")
 top = {e.replace("groq:", "openai_compat:", 1) for e in chain[:4]}
 age_h = (time.time() - os.path.getmtime(path)) / 3600
 if age_h < 20:

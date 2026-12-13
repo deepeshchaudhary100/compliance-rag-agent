@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # it replaces CHAT_MODEL / the fallback settings for the app; entries whose provider has
     # no API key are skipped. Each model sits out until its provider says it is back.
     model_chain: str = ""
+    # Eval and the public example answers (showcase jobs): the strong Gemini models first,
+    # whose small daily quotas are kept off user chat. Empty: same chain as chat.
+    batch_model_chain: str = ""
     # Share model cooldowns between processes (app, example build, eval) through ops.db.
     shared_cooldowns: bool = True
     embed_model: str = "gemini-embedding-001"
@@ -98,6 +101,12 @@ class Settings(BaseSettings):
     model_prices: str = ""
     # Bump when the Terms or Privacy Policy change: users accept again at next sign-in.
     terms_version: str = "2026-12-11"
+
+    def for_batch(self) -> "Settings":
+        """These settings with the batch chain as the model chain (eval, examples)."""
+        if not self.batch_model_chain.strip():
+            return self
+        return self.model_copy(update={"model_chain": self.batch_model_chain})
 
     @property
     def model_chain_list(self) -> list[tuple[str, str]]:
