@@ -1,5 +1,6 @@
 """Build the chat client from settings: one model, or an ordered fallback chain."""
 
+import json
 from typing import Literal
 
 from cra.config import ChatProvider, Settings
@@ -115,22 +116,31 @@ def _build_from_chain(settings: Settings) -> LLMClient:
     )
 
 
+def eval_pending(eval_dir) -> bool:
+    """True until a complete, valid eval exists, and while one runs or is paused."""
+    if (eval_dir / "running").exists() or (eval_dir / "checkpoint.jsonl").exists():
+        return True
+    try:
+        results = json.loads((eval_dir / "results.json").read_text())
+    except (OSError, ValueError):
+        return True  # no valid results yet
+    return results.get("dense_fallbacks", 1) != 0
+
+
 class EvalReserve:
     """User chat that steps aside while an eval runs or is paused on quota.
 
-    The eval may use every model; while it is in progress (data/eval/running, or a
-    checkpoint left by a paused run) chat answers only with the reserve model, so the
-    other models' quota goes to the eval. Back to the normal chain once it finishes.
+    The eval may use every model. Until a complete, valid eval exists (results.json with
+    no keyword-only fallbacks), and while a new one runs or is paused (data/eval/running,
+    or a checkpoint), chat answers only with the reserve model, so the other models'
+    quota goes to the eval. Back to the normal chain once it is done.
     """
 
     def __init__(self, chat: LLMClient, reserve: LLMClient, eval_dir):
         self._chat, self._reserve, self._dir = chat, reserve, eval_dir
 
-    def _eval_in_progress(self) -> bool:
-        return (self._dir / "running").exists() or (self._dir / "checkpoint.jsonl").exists()
-
     def generate(self, messages, tools):
-        llm = self._reserve if self._eval_in_progress() else self._chat
+        llm = self._reserve if eval_pending(self._dir) else self._chat
         return llm.generate(messages, tools)
 
     def __getattr__(self, name):
