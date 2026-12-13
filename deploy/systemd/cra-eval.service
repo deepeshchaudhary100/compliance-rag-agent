@@ -1,5 +1,5 @@
 [Unit]
-Description=Rebuild the public examples and run the eval, each only when due
+Description=Rebuild the index if a source was uploaded, then the examples and the eval, each only when due
 Wants=network-online.target
 After=network-online.target docker.service
 
@@ -7,6 +7,7 @@ After=network-online.target docker.service
 Type=oneshot
 TimeoutStartSec=6h
 ExecStartPre=/bin/bash /opt/cra/run-eval.sh --cleanup
+ExecStart=/bin/bash /opt/cra/run-eval.sh --reindex-if-requested
 ExecStart=/bin/bash /opt/cra/run-eval.sh --examples-if-due
 ExecStart=/bin/bash /opt/cra/run-eval.sh --if-due
 ExecStopPost=/bin/bash /opt/cra/run-eval.sh --cleanup
