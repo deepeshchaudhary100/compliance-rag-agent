@@ -6,8 +6,9 @@
 # Scored questions go to a checkpoint: a rerun after a crash resumes, and the
 # checkpoint is removed once the results are written.
 #
-# cra-eval.timer runs `run-eval.sh --examples-if-due` then `run-eval.sh --if-due` hourly
-# from just after the Gemini quota reset (examples first: they need the top model).
+# cra-eval.timer runs `run-eval.sh --examples-if-due` then `run-eval.sh --if-due` every
+# hour. The eval uses only the strong Gemini models (EVAL_MODEL_CHAIN); when their daily
+# quota runs out it pauses and the next hour resumes from the checkpoint (examples first: they need the top model).
 # An eval is due when there are no results, the last ones fell back to BM25 (embedding
 # quota), they are older than 7 days, or data/eval/run-requested exists. Otherwise it
 # does nothing, so the daily quota stays for users.
@@ -101,9 +102,17 @@ chown 10001:10001 data/eval   # the container runs as uid 10001
 # One eval at a time: two would share the free quota and write the same results file.
 exec 9>/run/cra-eval.lock
 flock -n 9 || { echo "an eval is already running; not starting another" >&2; exit 1; }
+set +e
 docker compose run --rm -T app python -m cra.eval.run --modes hybrid_rerank \
   --judge-provider gemini --judge-model gemma-4-31b-it \
   --checkpoint data/eval/checkpoint.jsonl \
   --out data/eval/results.md --json-out data/eval/results.json </dev/null
+rc=$?
+set -e
+case $rc in
+  0) ;;
+  75) echo "eval paused: the strong Gemini models are out of quota; the next hourly run resumes from the checkpoint"; exit 0 ;;
+  *) exit "$rc" ;;
+esac
 rm -f data/eval/checkpoint.jsonl data/eval/run-requested
 echo "Done: /opt/cra/data/eval/results.md and results.json"

@@ -45,3 +45,25 @@ def test_chat_starts_on_groq_and_keeps_the_strong_gemini_models_for_batch_jobs()
         "gemini:gemini-3.6-flash",
         "gemini:gemini-3-flash-preview",
     ]
+
+
+def test_for_eval_uses_the_eval_chain():
+    s = Settings(
+        _env_file=None,
+        model_chain="groq:openai/gpt-oss-120b",
+        batch_model_chain="gemini:gemini-4-hydrogen,groq:openai/gpt-oss-120b",
+        eval_model_chain="gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash",
+    )
+    assert [m for _, m in s.for_eval().model_chain_list] == [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+    ]
+
+
+def test_eval_chain_is_only_the_strong_gemini_models():
+    assert _chain("EVAL_MODEL_CHAIN") == [
+        "gemini:gemini-4-hydrogen",
+        "gemini:gemini-3.8-flash",
+        "gemini:gemini-3.6-flash",
+        "gemini:gemini-3-flash-preview",
+    ]

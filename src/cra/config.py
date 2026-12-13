@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # Eval and the public example answers (showcase jobs): the strong Gemini models first,
     # whose small daily quotas are kept off user chat. Empty: same chain as chat.
     batch_model_chain: str = ""
+    # The eval: only the strong Gemini models, so its scores describe them. When their
+    # daily quota runs out the eval pauses and resumes from its checkpoint.
+    eval_model_chain: str = ""
     # Share model cooldowns between processes (app, example build, eval) through ops.db.
     shared_cooldowns: bool = True
     embed_model: str = "gemini-embedding-001"
@@ -107,6 +110,11 @@ class Settings(BaseSettings):
         if not self.batch_model_chain.strip():
             return self
         return self.model_copy(update={"model_chain": self.batch_model_chain})
+
+    def for_eval(self) -> "Settings":
+        """These settings with the eval chain (falls back to the batch chain)."""
+        chain = self.eval_model_chain.strip() or self.batch_model_chain.strip()
+        return self.model_copy(update={"model_chain": chain}) if chain else self
 
     @property
     def model_chain_list(self) -> list[tuple[str, str]]:

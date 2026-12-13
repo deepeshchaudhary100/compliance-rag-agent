@@ -17,6 +17,11 @@ services:
       # (20 requests/day each) are kept for the eval and the public examples.
       MODEL_CHAIN: >-
         ${MODEL_CHAIN:-groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash-lite,gemini:gemma-4-31b-it}
+      # The eval: only the strong Gemini models, so the scores describe them. Their 80
+      # requests/day cannot cover one eval (40 questions, 3-6 calls each): it pauses on
+      # quota and resumes hourly from its checkpoint.
+      EVAL_MODEL_CHAIN: >-
+        ${EVAL_MODEL_CHAIN:-gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,gemini:gemini-3-flash-preview}
       BATCH_MODEL_CHAIN: >-
         ${BATCH_MODEL_CHAIN:-gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,gemini:gemini-3-flash-preview,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,gemini:gemini-2.5-flash-lite,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}
     volumes:

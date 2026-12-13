@@ -25,13 +25,17 @@ def test_service_runs_the_eval_when_due_and_cleans_up_stale_containers():
     assert svc["ExecStopPost"].endswith("run-eval.sh --cleanup")
 
 
-def test_timer_fires_after_the_gemini_daily_reset_and_retries_through_the_day():
+def test_timer_checks_every_hour():
     timer = _unit("cra-eval.timer")["Timer"]
-    # Gemini free quotas reset at midnight Pacific: 08:00 UTC in winter, 07:00 in summer.
-    # Hourly after that, so a due eval missed at 08:20 still runs the same day; when
-    # nothing is due each check exits at once.
-    assert timer["OnCalendar"] == "*-*-* 08..20:20:00 UTC"
+    # Hourly, all day: an eval paused on the strong Gemini models' daily quota resumes
+    # from its checkpoint as soon as quota is back; nothing due means an instant exit.
+    assert timer["OnCalendar"] == "*-*-* *:20:00 UTC"
     assert timer["Persistent"] == "true"
+
+
+def test_quota_pause_keeps_the_checkpoint():
+    script = SCRIPT.read_text()
+    assert "75)" in script and "paused" in script
 
 
 def test_eval_units_are_synced_and_the_timer_enabled():
