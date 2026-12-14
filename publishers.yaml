@@ -1,0 +1,65 @@
+# Trusted publishers for weekly discovery (scripts/discover.py). Only https URLs on the
+# listed domains are fetched; robots.txt is respected. "open": new documents are
+# downloaded and indexed automatically (at most max_new_per_run a week). "licensed":
+# only the named version is watched; a new version is emailed, never downloaded.
+# New publishers are added here (proposed by email; see docs/adr) - not by a crawler.
+publishers:
+  - id: nist
+    name: NIST Special Publications
+    domains: [csrc.nist.gov, nvlpubs.nist.gov]
+    licence: open
+    licence_note: US government work, not subject to copyright in the US (NIST asks for attribution)
+    crawl:
+      seeds: [https://csrc.nist.gov/publications/sp800]
+      # Security-control and cloud publications relevant to this agent.
+      follow: '^https://csrc\.nist\.gov/pubs/sp/800/(53a|171|207|61|63b|190|37|30|39|40|128|137|144|161|204|210|218|92|34|41)/(r\d+/)?(upd\d+/)?final$'
+      documents: '^https://nvlpubs\.nist\.gov/nistpubs/SpecialPublications/NIST\.SP\.800-[0-9A-Za-z.-]+\.pdf$'
+      depth: 1
+    max_new_per_run: 2
+
+  - id: gcp
+    name: Google Cloud security documentation
+    domains: [cloud.google.com]
+    licence: open
+    licence_note: CC BY 4.0 (Google Cloud documentation)
+    crawl:
+      seeds:
+        - https://cloud.google.com/firewall/docs/firewalls
+        - https://cloud.google.com/storage/docs/public-access-prevention
+        - https://cloud.google.com/iam/docs/using-iam-securely
+        - https://cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys
+        - https://cloud.google.com/iap/docs/using-tcp-forwarding
+      # Security pages these link to (one level, no further crawling).
+      documents: '^https://cloud\.google\.com/(iam|vpc|firewall|storage|kms|iap|compute|logging|vpc-service-controls|secret-manager|resource-manager|security-command-center)/docs/[a-z0-9/_-]*(secur|best-practice|access|encrypt|key|audit|firewall|policy|permission|role)[a-z0-9/_-]*$'
+      depth: 0
+    max_new_per_run: 5
+
+  - id: enisa
+    name: ENISA publications
+    domains: [www.enisa.europa.eu]
+    licence: open
+    licence_note: Reproduction authorised provided the source is acknowledged (ENISA legal notice)
+    crawl:
+      seeds: [https://www.enisa.europa.eu/publications]
+      follow: '^https://www\.enisa\.europa\.eu/publications/[a-z0-9-]*(cloud|secur|threat|advisory|supply|identity|nis2)[a-z0-9-]*$'
+      documents: '^https://www\.enisa\.europa\.eu/sites/default/files/\d{4}-\d{2}/[^/]+\.pdf$'
+      depth: 1
+    max_new_per_run: 1
+
+  - id: pci
+    name: PCI Security Standards Council
+    domains: [www.pcisecuritystandards.org]
+    licence: licensed
+    licence_note: Free to download after accepting the PCI SSC licence; not redistributable
+    watch:
+      url: https://www.pcisecuritystandards.org/document_library/
+      version: 'PCI DSS v(\d+\.\d+(?:\.\d+)?)'
+
+  - id: cis
+    name: CIS Google Cloud Platform Foundation Benchmark
+    domains: [www.cisecurity.org]
+    licence: licensed
+    licence_note: Free with registration; CIS terms do not allow redistribution
+    watch:
+      url: https://www.cisecurity.org/benchmark/google_cloud_computing_platform
+      version: 'Google Cloud Platform Foundation \((\d+\.\d+\.\d+)\)'

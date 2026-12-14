@@ -115,6 +115,14 @@ case ${1:-} in
     # A failure here must not stop the eval that runs after it.
     docker compose run --rm -T app python scripts/build_examples.py </dev/null || true
     exit 0 ;;
+  --discover)
+    # Weekly: new and changed documents from publishers.yaml. Shares the eval lock, so it
+    # never writes raw files while a reindex reads them (waits up to an hour).
+    cd /opt/cra
+    exec 9>/run/cra-eval.lock
+    flock -w 3600 9 || { echo "eval/reindex busy for an hour; discovery next week" >&2; exit 0; }
+    docker compose run --rm -T app python scripts/discover.py </dev/null
+    exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
   --if-due)
     reason=$(check_due "$EVAL_DIR") || { echo "$reason"; exit 0; }

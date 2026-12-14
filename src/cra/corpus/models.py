@@ -28,9 +28,16 @@ class Chunk(BaseModel):
     url: str
 
 
-def load_sources(path: Path) -> list[Source]:
+def load_sources(path: Path, extra: Path | None = None) -> list[Source]:
+    """sources.yaml, plus documents found by discovery (extra: data/raw/sources-auto.yaml).
+    sources.yaml wins when both use the same id."""
     data = yaml.safe_load(Path(path).read_text())
-    return [Source(**item) for item in data["sources"]]
+    out = [Source(**item) for item in data["sources"]]
+    if extra is not None and Path(extra).exists():
+        ids = {s.id for s in out}
+        more = (yaml.safe_load(Path(extra).read_text()) or {}).get("sources", [])
+        out += [Source(**item) for item in more if item.get("id") not in ids]
+    return out
 
 
 def source_files(raw_dir: Path, source: Source) -> list[tuple[Path, str]]:

@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly document discovery (publishers.yaml)
+
+[Timer]
+OnCalendar=Sun *-*-* 22:40:00 UTC
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     session_secret: str | None = None
     # Owner: gets access-request emails and is auto-approved with no daily limit.
     owner_email: str | None = None
+    # Weekly learning report and new-version notices (default: owner_email).
+    report_email: str | None = None
+    # Discovery adds no new documents past this many indexed chunks (RAM on a small VM).
+    max_index_chunks: int = 8000
     google_client_id: str | None = None
     google_client_secret: str | None = None
     github_client_id: str | None = None
