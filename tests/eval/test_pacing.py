@@ -199,3 +199,36 @@ def test_run_eval_gives_the_judge_backups():
     # Flash-Lite first: it answers in seconds, while Gemma's 504s cost ~90 s per question.
     # 500 requests/day each is far above the ~80 judge calls of a run; Gemma stays as backup.
     assert "--judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it" in script
+
+
+def test_saved_answers_can_be_rejudged_without_asking_again(tmp_path):
+    import json
+
+    golden = [
+        {
+            "question": f"q{i}",
+            "answerable": True,
+            "expected_source": "s",
+            "expected_controls": ["AC-6"],
+        }
+        for i in range(2)
+    ] + [{"question": "nope", "answerable": False}]
+    answers = tmp_path / "answers.jsonl"
+    first = CountingAgent()
+    eval_answers(first, OkJudge(), golden, answers_out=answers)
+    saved = [json.loads(line) for line in answers.read_text().splitlines()]
+    assert len(saved) == 3
+    assert saved[0]["rec"]["answer"]["text"] == "Grant least access."
+
+    class CountingJudge(OkJudge):
+        calls = 0
+
+        def generate(self, messages, tools):
+            CountingJudge.calls += 1
+            return super().generate(messages, tools)
+
+    again = CountingAgent()
+    row = eval_answers(again, CountingJudge(), golden, saved_answers=answers)
+    assert again.calls == 0  # answers came from the file: no answer-model calls
+    assert CountingJudge.calls == 2  # only the judge ran, once per answer
+    assert row["faithfulness"] == "100%" and row["answered"] == "100%"

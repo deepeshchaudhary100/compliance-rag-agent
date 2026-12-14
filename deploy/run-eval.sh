@@ -33,7 +33,7 @@ if "dense_fallbacks" not in data:
     print("due: results predate fallback tracking, cannot prove a full search")
     sys.exit(0)
 if data.get("metric_version", 1) < 2:
-    print("due: faithfulness was judged on short quotes; the judge now sees whole chunks")
+    print("due: metric changed: the faithfulness judge now sees whole chunks")
     sys.exit(0)
 if data.get("dense_fallbacks"):
     print(f"due: last results fell back to BM25 {data['dense_fallbacks']} times")
@@ -116,7 +116,9 @@ case ${1:-} in
     docker compose run --rm -T app python scripts/build_examples.py </dev/null || true
     exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
-  --if-due) check_due "$EVAL_DIR" || exit 0 ;;
+  --if-due)
+    reason=$(check_due "$EVAL_DIR") || { echo "$reason"; exit 0; }
+    echo "$reason" ;;
 esac
 
 cd /opt/cra
@@ -130,9 +132,17 @@ flock -n 9 || { echo "an eval is already running; not starting another" >&2; exi
 touch data/eval/running
 trap 'rm -f /opt/cra/data/eval/running' EXIT
 set +e
+# Only the metric changed (same index, same answers): judge the saved answers again
+# instead of asking every answer model again (minutes, not an hour of quota).
+rejudge=()
+if [[ ${reason:-} == "due: metric changed"* && -s data/eval/answers.jsonl ]]; then
+  echo "re-judging the saved answers"
+  cp data/eval/answers.jsonl data/eval/answers-prev.jsonl
+  rejudge=(--rejudge data/eval/answers-prev.jsonl)
+fi
 docker compose run --rm -T app python -m cra.eval.run --modes hybrid_rerank \
   --judge-provider gemini --judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it \
-  --checkpoint data/eval/checkpoint.jsonl \
+  --checkpoint data/eval/checkpoint.jsonl --answers-out data/eval/answers.jsonl "${rejudge[@]}" \
   --out data/eval/results.md --json-out data/eval/results.json </dev/null
 rc=$?
 set -e
