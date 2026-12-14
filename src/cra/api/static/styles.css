@@ -32,7 +32,9 @@ button, .button {
   color: var(--accent-ink); border-radius: 6px; padding: .45rem .8rem; cursor: pointer;
 }
 button.secondary, .button.secondary { background: transparent; color: var(--accent); }
-button:disabled { opacity: .6; cursor: progress; }
+button:disabled { opacity: .6; cursor: not-allowed; }
+/* The Ask button is disabled while an answer is on its way. */
+.composer button:disabled { cursor: progress; }
 .chip { background: transparent; color: var(--ink); border-color: var(--line); border-radius: 999px; font-size: .8rem; }
 .chip:hover { border-color: var(--accent); }
 

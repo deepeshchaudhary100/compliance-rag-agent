@@ -630,7 +630,12 @@ def create_app(
         building = ""
 
         def step(n, title, action, label, enabled, state, detail):
-            dis = "" if enabled else " disabled"
+            why = (
+                "Nothing to do: this step is complete."
+                if state == "complete"
+                else "Not available now: " + state
+            )
+            dis = "" if enabled else f" disabled title='{esc(why)}'"
             mark = "&#10003; " if state == "complete" else ""
             return (
                 f"<p><b>Step {n}: {title}</b> &mdash; {mark}{esc(state)}. {detail}<br>"
