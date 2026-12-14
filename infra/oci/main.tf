@@ -131,5 +131,7 @@ resource "oci_identity_policy" "vm_runtime" {
     # cra-ops sync-cert: import and renew only the site certificate "cra-tls".
     "Allow dynamic-group ${var.dynamic_group} to inspect leaf-certificate-family in compartment id ${local.c}",
     "Allow dynamic-group ${var.dynamic_group} to manage leaf-certificate-family in compartment id ${local.c} where target.leaf-certificate.name = 'cra-tls'",
+    # cra-a1-retry: email the owner (through cra-alerts) when the A1 VM launches.
+    "Allow dynamic-group ${var.dynamic_group} to use ons-topics in compartment id ${local.c}",
   ]
 }

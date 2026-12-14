@@ -25,3 +25,16 @@ def test_retry_script_and_units_are_synced():
     assert "deploy/systemd/cra-a1-retry.timer:/etc/systemd/system/cra-a1-retry.timer" in ops
     # never re-enabled by sync: the script disables it for good once an A1 exists
     assert "cra-a1-retry" not in ops[ops.index("ensure_units() {") :].split("}")[0]
+
+
+def test_a_launched_a1_vm_sends_an_email_through_the_alerts_topic():
+    script = (ROOT / "deploy/a1-retry.sh").read_text()
+    launched = script[script.index('finish "launched') :]
+    assert launched.split("\n")[1].strip().startswith("notify ")
+    assert "oci ons message publish" in script
+    assert "cra-alerts" in script  # found by name: no OCID in the repo
+    # A notification failure never stops the retry from recording success.
+    body = script[script.index("notify() {") :].split("\n}\n")[0]
+    assert "|| true" in body and "return 0" in body
+    tf = (ROOT / "infra/oci/main.tf").read_text()
+    assert "to use ons-topics in compartment id" in tf

@@ -41,6 +41,21 @@ finish() {
   systemctl disable --now cra-a1-retry.timer >/dev/null 2>&1 || true
 }
 
+# Email the owner through the cra-alerts topic (the same one the alarms use). Found by
+# name, so no OCID is kept in the repo. A failure here never undoes the launch.
+notify() {
+  local topic
+  topic=$(oci ons topic list "${NO_RETRY[@]}" --compartment-id "$compartment" --all \
+    --query "data[?name=='cra-alerts'].\"topic-id\" | [0]" --raw-output 2>/dev/null || true)
+  if [[ -z "$topic" || "$topic" == "null" ]]; then
+    echo "no cra-alerts topic: launch not emailed" >&2
+    return 0
+  fi
+  oci ons message publish "${NO_RETRY[@]}" --topic-id "$topic" \
+    --title "rag.vexibit.com: Ampere A1 VM launched" --body "$1" >/dev/null 2>&1 \
+    || echo "could not email the launch (check the cra-vm-runtime policy)" >&2 || true
+}
+
 # Never create a second A1 instance (Always Free allows 4 OCPU in total).
 existing=$(oci compute instance list "${NO_RETRY[@]}" --compartment-id "$compartment" --all \
   --query "data[?shape=='VM.Standard.A1.Flex' && \"lifecycle-state\"!='TERMINATED' && \"lifecycle-state\"!='TERMINATING'].id | [0]" \
@@ -91,6 +106,7 @@ if out=$(oci compute instance launch "${NO_RETRY[@]}" \
     --ssh-authorized-keys-file "$keyfile" \
     --query 'data.id' --raw-output 2>&1); then
   finish "launched $out ($ocpus OCPU / ${mem} GB, $ad)"
+  notify "The free Ampere A1 VM launched after $attempt attempts: $ocpus OCPU / ${mem} GB in $ad (instance $out). The retry timer has stopped. Next: move the app onto it (bigger RAM, arm64 image is already built)."
   exit 0
 fi
 reason=$(grep -oE 'Out of host capacity|LimitExceeded|NotAuthorized[A-Za-z]*|"message": "[^"]*"' <<<"$out" | head -1)
