@@ -123,6 +123,14 @@ case ${1:-} in
     flock -w 3600 9 || { echo "eval/reindex busy for an hour; discovery next week" >&2; exit 0; }
     docker compose run --rm -T app python scripts/discover.py </dev/null
     exit 0 ;;
+  --selftest)
+    # Weekly: questions from the index itself; retrieval settings adopted only when the
+    # golden set does not get worse. Retrieval only (no answer or judge models).
+    cd /opt/cra
+    exec 9>/run/cra-eval.lock
+    flock -w 3600 9 || { echo "eval/reindex busy for an hour; self-test next week" >&2; exit 0; }
+    docker compose run --rm -T app python scripts/selftest.py </dev/null
+    exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
   --if-due)
     reason=$(check_due "$EVAL_DIR") || { echo "$reason"; exit 0; }

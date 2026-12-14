@@ -413,7 +413,9 @@ def main(argv: list[str] | None = None) -> int:
             ", ".join(m for _, m in settings.model_chain_list)
             or f"{settings.chat_provider} (+failover)"
         )
-    retriever = HybridRetriever(store, reranker)
+    # The live (adopted) retrieval tuning, so the eval measures what users get.
+    tuning_file = None if args.offline else get_settings().data_dir / "tuning.json"
+    retriever = HybridRetriever(store, reranker, tuning_file=tuning_file)
 
     judge_label = args.judge_model or args.judge_provider
     sections = [

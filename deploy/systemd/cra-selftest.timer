@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly self-test after the Monday quota reset
+
+[Timer]
+OnCalendar=Mon *-*-* 09:10:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

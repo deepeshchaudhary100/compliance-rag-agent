@@ -26,7 +26,9 @@ def build_agent(settings: Settings, store: IndexStore | None = None) -> Agent:
             )
         except Exception as exc:  # model download blocked or not cached
             log.warning("reranker_load_failed", error=str(exc))
-    retriever = HybridRetriever(store or build_store(settings), reranker)
+    retriever = HybridRetriever(
+        store or build_store(settings), reranker, tuning_file=settings.data_dir / "tuning.json"
+    )
     web = GeminiWebSearch(settings) if settings.web_search_enabled else None
     return Agent(
         build_chat(settings),
