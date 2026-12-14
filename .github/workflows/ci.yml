@@ -93,7 +93,7 @@ jobs:
           if [ "${{ github.event_name }}" != "push" ]; then echo "image=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(git diff --name-only HEAD^ HEAD 2>/dev/null || echo FORCE)
           echo "$files"
-          if echo "$files" | grep -qE '^(FORCE|src/|scripts/|eval/|samples/|pyproject\.toml|uv\.lock|Dockerfile|sources\.yaml|\.dockerignore)'; then
+          if echo "$files" | grep -qE '^(FORCE|src/|scripts/|eval/|samples/|pyproject\.toml|uv\.lock|Dockerfile|sources\.yaml|publishers\.yaml|\.dockerignore)'; then
             echo "image=true" >> "$GITHUB_OUTPUT"
           else
             echo "image=false" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly check of trusted publishers for new and changed documents
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=3h
+ExecStart=/bin/bash /opt/cra/run-eval.sh --discover

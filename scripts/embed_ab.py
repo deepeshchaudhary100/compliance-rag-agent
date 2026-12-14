@@ -33,7 +33,7 @@ def main(argv: list[str]) -> int:
     golden = _load("eval/golden.jsonl")
     chunks, problems = build_chunks(
         settings.raw_dir,
-        load_sources(Path("sources.yaml")),
+        load_sources(Path("sources.yaml"), extra=settings.raw_dir / "sources-auto.yaml"),
         cache_dir=settings.index_dir / "parse-cache",
     )
     for p in problems:

@@ -22,7 +22,7 @@ COPY src ./src
 COPY scripts ./scripts
 COPY samples ./samples
 COPY eval ./eval
-COPY sources.yaml ./
+COPY sources.yaml publishers.yaml ./
 RUN mkdir -p /app/data && chown app /app/data
 USER app
 

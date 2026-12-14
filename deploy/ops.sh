@@ -217,7 +217,9 @@ deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path \
 deploy/a1-retry.sh:/usr/local/bin/cra-a1-retry \
 deploy/systemd/cra-a1-retry.service:/etc/systemd/system/cra-a1-retry.service \
 deploy/systemd/cra-a1-retry.timer:/etc/systemd/system/cra-a1-retry.timer \
-deploy/cra-run.sh:/usr/local/bin/cra-run deploy/sudoers-cra-run:/etc/sudoers.d/cra-run"
+deploy/cra-run.sh:/usr/local/bin/cra-run deploy/sudoers-cra-run:/etc/sudoers.d/cra-run \
+deploy/systemd/cra-discover.service:/etc/systemd/system/cra-discover.service \
+deploy/systemd/cra-discover.timer:/etc/systemd/system/cra-discover.timer"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -265,7 +267,7 @@ sync_config() {
 # or disabled by hand, still ends up enabled.
 ensure_units() {
   local u
-  for u in cra-cert.timer cra-deploy.path cra-eval.timer cra-reindex.path; do
+  for u in cra-cert.timer cra-deploy.path cra-eval.timer cra-reindex.path cra-discover.timer; do
     [[ -f /etc/systemd/system/$u ]] || continue
     systemctl is-enabled --quiet "$u" 2>/dev/null && systemctl is-active --quiet "$u" && continue
     systemctl enable --now "$u" >/dev/null 2>&1 && log "enabled $u" || true
