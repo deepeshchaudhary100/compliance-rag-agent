@@ -75,3 +75,27 @@ out, the Console's instance console connection still works.
    remove the security list's 0.0.0.0/0 rules for 80/443. Only the load balancer
    (NSG `cra-lb`) can then reach Caddy; the VM's public IP no longer serves the site.
    Roll back by re-adding those two security list rules.
+
+## Run Command (VM checks without SSH)
+
+OCI Run Command sends a command to the VM's Oracle Cloud Agent; no SSH, no Bastion
+session. What it may run as root is fixed by `/etc/sudoers.d/cra-run` (installed and
+validated by `cra-ops sync-config`): `/usr/local/bin/cra-run` with one of `status`,
+`logs`, `app-logs`, `start-eval`, `start-reindex`. Nothing free-form runs as root.
+
+1. Apply this stack (the `cra-vm-runtime` policy lets this VM fetch commands sent to it).
+2. Console → Compute → Instances → the VM → **Oracle Cloud Agent** tab → enable
+   **Compute Instance Run Command** (once).
+3. Console → the VM → **Run command** → Create, script:
+
+   ```bash
+   sudo /usr/local/bin/cra-run status
+   ```
+
+   The output shows in the console. From the OCI CLI on your laptop:
+
+   ```powershell
+   oci instance-agent command create --compartment-id <compartment> --timeout-in-seconds 120 `
+     --target '{"instanceId": "<vm>"}' `
+     --content '{"source": {"sourceType": "TEXT", "text": "sudo /usr/local/bin/cra-run status"}, "output": {"outputType": "TEXT"}}'
+   ```

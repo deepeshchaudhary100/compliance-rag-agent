@@ -216,7 +216,8 @@ deploy/systemd/cra-eval.timer:/etc/systemd/system/cra-eval.timer \
 deploy/systemd/cra-reindex.path:/etc/systemd/system/cra-reindex.path \
 deploy/a1-retry.sh:/usr/local/bin/cra-a1-retry \
 deploy/systemd/cra-a1-retry.service:/etc/systemd/system/cra-a1-retry.service \
-deploy/systemd/cra-a1-retry.timer:/etc/systemd/system/cra-a1-retry.timer"
+deploy/systemd/cra-a1-retry.timer:/etc/systemd/system/cra-a1-retry.timer \
+deploy/cra-run.sh:/usr/local/bin/cra-run deploy/sudoers-cra-run:/etc/sudoers.d/cra-run"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -228,6 +229,15 @@ sync_config() {
       rm -f "$tmp"; log "could not fetch $src; keeping the current file"; continue
     fi
     if [[ -f $dst ]] && cmp -s "$tmp" "$dst"; then rm -f "$tmp"; continue; fi
+    if [[ $dst == /etc/sudoers.d/* ]]; then
+      # A broken sudoers file would lock everyone out of sudo: validate it first, and
+      # never keep a .prev copy there (sudo would read it too).
+      if ! visudo -cf "$tmp" >/dev/null 2>&1; then
+        rm -f "$tmp"; log "invalid sudoers $src; keeping the current file"; continue
+      fi
+      install -m 440 -o root -g root "$tmp" "$dst"
+      rm -f "$tmp"; log "updated $dst"; continue
+    fi
     [[ -f $dst ]] && cp -p "$dst" "$dst.prev"
     install -m "$([[ $dst == /usr/local/bin/* ]] && echo 755 || echo 644)" "$tmp" "$dst"
     rm -f "$tmp"
