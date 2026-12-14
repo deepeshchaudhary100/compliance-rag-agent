@@ -329,12 +329,18 @@ def eval_llms(
 
         # Several models, comma separated: the next one judges while one times out
         # (Google's 503/504 on Gemma kept one question waiting for minutes).
+        # An entry may name its provider ("groq:openai/gpt-oss-120b"), so the last
+        # backup can be on another provider when every Gemini judge is down.
+        entries = []
+        for raw in (x.strip() for x in judge_model.split(",")):
+            prov, sep, model = raw.partition(":")
+            if sep and prov in ("gemini", "groq", "openai_compat"):
+                entries.append(("openai_compat" if prov == "groq" else prov, model.strip()))
+            elif raw:
+                entries.append((judge_provider, raw))
         judges = [
-            GeminiChat(settings, model=m)
-            if judge_provider == "gemini"
-            else OpenAICompatChat(settings, model=m)
-            for m in (x.strip() for x in judge_model.split(","))
-            if m
+            GeminiChat(settings, model=m) if p == "gemini" else OpenAICompatChat(settings, model=m)
+            for p, m in entries
         ]
         if len(judges) == 1:
             judge = judges[0]
@@ -345,9 +351,7 @@ def eval_llms(
             judge = FallbackChain(
                 judges,
                 cooldown_s=settings.failover_cooldown_s,
-                labels=[
-                    f"{judge_provider}:{m.strip()}" for m in judge_model.split(",") if m.strip()
-                ],
+                labels=[f"{p}:{m}" for p, m in entries],
                 store=_cooldown_store(settings),
             )
     else:

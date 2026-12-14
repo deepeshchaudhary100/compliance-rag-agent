@@ -198,7 +198,11 @@ def test_run_eval_gives_the_judge_backups():
     script = (Path(__file__).resolve().parents[2] / "deploy/run-eval.sh").read_text()
     # Flash-Lite first: it answers in seconds, while Gemma's 504s cost ~90 s per question.
     # 500 requests/day each is far above the ~80 judge calls of a run; Gemma stays as backup.
-    assert "--judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it" in script
+    # Groq gpt-oss-120b last: a judge on another provider when every Gemini judge is down.
+    assert (
+        "--judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it,"
+        "groq:openai/gpt-oss-120b" in script
+    )
 
 
 def test_saved_answers_can_be_rejudged_without_asking_again(tmp_path):
@@ -232,3 +236,20 @@ def test_saved_answers_can_be_rejudged_without_asking_again(tmp_path):
     assert again.calls == 0  # answers came from the file: no answer-model calls
     assert CountingJudge.calls == 2  # only the judge ran, once per answer
     assert row["faithfulness"] == "100%" and row["answered"] == "100%"
+
+
+def test_judge_chain_can_end_on_another_provider():
+    from cra.config import Settings
+    from cra.eval.run import eval_llms
+    from cra.llm.failover import FallbackChain
+    from cra.llm.gemini import GeminiChat
+    from cra.llm.openai_compat import OpenAICompatChat
+
+    s = Settings(_env_file=None, gemini_api_key="k", openai_compat_api_key="k")
+    _, judge = eval_llms(
+        s, None, "gemini", judge_model="gemini-3.1-flash-lite,groq:openai/gpt-oss-120b"
+    )
+    assert isinstance(judge, FallbackChain)
+    first, last = judge.members[0], judge.members[-1]
+    assert isinstance(first, GeminiChat) and first.model == "gemini-3.1-flash-lite"
+    assert isinstance(last, OpenAICompatChat) and last.model == "openai/gpt-oss-120b"
