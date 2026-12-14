@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -61,6 +61,92 @@ def _parse(raw: str | bytes) -> Snapshot:
         return load_snapshot(raw)
     except SnapshotError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+def _pipeline(settings, store) -> dict:
+    """Where embedding+indexing and the eval stand, for /admin/usage and its buttons."""
+    from datetime import UTC, datetime, timedelta
+
+    index_dir, eval_dir = settings.index_dir, settings.data_dir / "eval"
+    embedded = total = None
+    fresh = False
+    try:
+        prog = json.loads((index_dir / "progress.json").read_text())
+        embedded, total = int(prog["embedded"]), int(prog["total"])
+        updated = datetime.fromisoformat(prog.get("updated_at", "1970-01-01T00:00:00+00:00"))
+        fresh = datetime.now(UTC) - updated < timedelta(minutes=10)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    try:
+        ready = store.is_ready()
+    except Exception:  # noqa: BLE001 - status must render without the index
+        ready = False
+    queued = (settings.raw_dir / "reindex-requested").exists()
+    partial = (index_dir / "partial.json").exists()
+    index_done = (
+        ready and not partial and not queued and (total is None or (embedded or 0) >= total)
+    )
+    if index_done:
+        index_state = "complete"
+    elif queued:
+        index_state = "starting (within a minute)"
+    elif fresh:
+        index_state = "embedding now"
+    else:
+        index_state = "incomplete: waiting for the embedding quota (resets 08:00 UTC)"
+
+    try:
+        questions = sum(
+            1 for line in Path("eval/golden.jsonl").read_text().splitlines() if line.strip()
+        )
+    except OSError:
+        questions = 0
+    ckpt = eval_dir / "checkpoint.jsonl"
+    scored = 0
+    if ckpt.exists():
+        scored = sum(
+            1
+            for line in ckpt.read_text().splitlines()
+            if line.strip() and not line.startswith('{"key": "retrieval')
+        )
+    running = (eval_dir / "running").exists()
+    starting = (eval_dir / "start-now").exists()
+    try:
+        res = json.loads((eval_dir / "results.json").read_text())
+        valid = res.get("dense_fallbacks", 1) == 0
+    except (OSError, ValueError, AttributeError):
+        valid = False
+    eval_done = (
+        index_done
+        and valid
+        and not running
+        and not ckpt.exists()
+        and not (eval_dir / "run-requested").exists()
+    )
+    if running:
+        eval_state = "running now"
+    elif starting:
+        eval_state = "starting (within a minute)"
+    elif not index_done:
+        eval_state = "waiting for the index to be complete"
+    elif ckpt.exists():
+        eval_state = "paused (models out of quota); resumes at the next hourly check"
+    elif eval_done:
+        eval_state = "complete"
+    else:
+        eval_state = "not run on the current index yet"
+    return {
+        "embedded": embedded,
+        "total": total,
+        "index_done": index_done,
+        "index_state": index_state,
+        "can_index": not index_done and not queued and not fresh,
+        "scored": scored,
+        "questions": questions,
+        "eval_done": eval_done,
+        "eval_state": eval_state,
+        "can_eval": index_done and not eval_done and not running and not starting,
+    }
 
 
 def create_app(
@@ -397,11 +483,13 @@ def create_app(
         """Owner starts the index rebuild now (e.g. right after the embedding quota
         resets) instead of waiting for the hourly run; the eval follows when complete."""
         access_routes.check_origin(settings, request)
+        if _pipeline(settings, store)["index_done"]:
+            raise HTTPException(409, "The index is complete: nothing to embed.")
         raw = settings.raw_dir
         raw.mkdir(parents=True, exist_ok=True)
         (raw / "reindex-requested").touch()
         log.info("reindex_requested")
-        return {"next": "The rebuild starts within a minute; the eval runs after it."}
+        return RedirectResponse("/admin/usage?started=reindex", status_code=303)
 
     @app.post("/admin/eval", include_in_schema=False)
     def eval_now(request: Request, _: Annotated[None, Depends(require_admin)]):
@@ -409,12 +497,14 @@ def create_app(
         service within a minute. It waits if the index is only partly built, and pauses
         and resumes on its own when every model is out of quota."""
         access_routes.check_origin(settings, request)
+        if not _pipeline(settings, store)["index_done"]:
+            raise HTTPException(409, "Embedding and indexing come first: the index is incomplete.")
         eval_dir = settings.data_dir / "eval"
         eval_dir.mkdir(parents=True, exist_ok=True)
         (eval_dir / "run-requested").touch()
         (eval_dir / "start-now").touch()
         log.info("eval_requested")
-        return {"next": "The eval starts within a minute (after the index, if it is rebuilding)."}
+        return RedirectResponse("/admin/usage?started=eval", status_code=303)
 
     @app.get("/admin/usage", include_in_schema=False)
     def usage_page(_: Annotated[None, Depends(require_admin)]):
@@ -519,31 +609,42 @@ def create_app(
                     "<input type='file' name='file' accept='application/pdf' required> "
                     "<button type='submit'>Upload</button></form></td></tr>"
                 )
+        pipe = _pipeline(settings, store)
         building = ""
-        try:
-            prog = json.loads((settings.index_dir / "progress.json").read_text())
-            if prog.get("embedded", 0) < prog.get("total", 0):
-                meanwhile = (
-                    "Chat answers from the indexed chunks meanwhile; the rest is embedded "
-                    "hourly as the embedding quota allows."
-                    if counts
-                    else "Chat is paused until it completes."
-                )
-                building = (
-                    f"<p><b>Index being rebuilt</b>: {prog['embedded']} of {prog['total']} "
-                    f"chunks embedded. {meanwhile}</p>"
-                )
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-        actions = (
-            "<p><form method='post' action='/admin/reindex' style='display:inline'>"
-            "<button type='submit'>Embed and index now</button></form> embeds any chunk "
-            "not embedded yet (new or uploaded sources) and rebuilds the index; the eval "
-            "follows. Embedding quota resets 08:00 UTC.</p>"
-            "<p><form method='post' action='/admin/eval' style='display:inline'>"
-            "<button type='submit'>Run eval now</button></form> runs the eval on every "
-            "model; it waits for a rebuild in progress and resumes by itself after a quota "
-            "pause.</p>"
+
+        def step(n, title, action, label, enabled, state, detail):
+            dis = "" if enabled else " disabled"
+            mark = "&#10003; " if state == "complete" else ""
+            return (
+                f"<p><b>Step {n}: {title}</b> &mdash; {mark}{esc(state)}. {detail}<br>"
+                f"<form method='post' action='{action}' style='display:inline'>"
+                f"<button type='submit'{dis}>{label}</button></form></p>"
+            )
+
+        if pipe["total"] is not None:
+            idx_detail = f"{pipe['embedded']} of {pipe['total']} chunks embedded and indexed."
+        else:
+            idx_detail = f"{sum(c['chunks'] for c in counts.values())} chunks indexed."
+        if not pipe["index_done"] and counts:
+            idx_detail += " Chat answers from the indexed chunks meanwhile."
+        actions = step(
+            1,
+            "Embed and index",
+            "/admin/reindex",
+            "Embed and index now",
+            pipe["can_index"],
+            pipe["index_state"],
+            idx_detail,
+        ) + step(
+            2,
+            "Eval",
+            "/admin/eval",
+            "Run eval now",
+            pipe["can_eval"],
+            pipe["eval_state"],
+            f"All {pipe['questions']} questions scored; results below."
+            if pipe["eval_done"]
+            else f"{pipe['scored']} of {pipe['questions']} questions scored so far.",
         )
         sources_html = (
             f"<h1>Indexed sources</h1>{building}{actions}"
