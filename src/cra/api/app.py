@@ -113,7 +113,7 @@ def _pipeline(settings, store) -> dict:
     starting = (eval_dir / "start-now").exists()
     try:
         res = json.loads((eval_dir / "results.json").read_text())
-        valid = res.get("dense_fallbacks", 1) == 0
+        valid = res.get("dense_fallbacks", 1) == 0 and res.get("metric_version", 1) >= 2
     except (OSError, ValueError, AttributeError):
         valid = False
     eval_done = (

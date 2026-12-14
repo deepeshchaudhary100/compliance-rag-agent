@@ -138,3 +138,19 @@ def test_gate_refuses_results_where_dense_search_fell_back():
     results = {"retrieval": {"hybrid_rerank": {"recall_at_5": 0.9}}, "dense_fallbacks": 4}
     failures = check(results, {"retrieval.hybrid_rerank.recall_at_5": 0.5})
     assert any("dense search fell back" in f for f in failures)
+
+
+def test_faithfulness_judge_sees_the_whole_cited_chunk():
+    # The answer is written from the whole chunk; the 300-character quote cut most of it
+    # off, so claims from later in the chunk were scored unsupported.
+    full = "AC-6 LEAST PRIVILEGE " + "x" * 400 + " Review privileges every 90 days."
+    judge = FakeLLM([LLMResponse('{"supported": [true]}')])
+    faithfulness(
+        _answer("Review privileges every 90 days [s:AC-6:0]."), judge, chunk_text=lambda cid: full
+    )
+    assert "Review privileges every 90 days." in judge.calls[0][-1].content.split("Claims")[0]
+
+
+def test_faithfulness_reads_json_wrapped_in_prose():
+    judge = FakeLLM([LLMResponse('Here you go: {"supported": [true]} hope it helps')])
+    assert faithfulness(_answer("Grant least access [s:AC-6:0]."), judge) == 1.0
