@@ -29,6 +29,8 @@ server = [
   "itsdangerous>=2.2",
 ]
 dev = ["pytest>=8.2", "ruff>=0.5", "mcp>=2.3"]
+# CPU embedding for scripts/embed_ab.py (A/B vs Gemini embedding; needs >= 4 GB RAM).
+local-embed = ["fastembed>=0.3"]
 # The MCP server runs on the user's computer, not in the server image.
 mcp = ["mcp>=2.3"]
 
