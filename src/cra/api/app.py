@@ -715,14 +715,20 @@ def create_app(
         )
         return HTMLResponse(body)
 
-    def doc_owner(who: access_routes.Caller) -> int:
-        if who.kind != "user" or who.user is None:
-            raise HTTPException(403, "Sign in with Google or GitHub to keep your own documents.")
-        return who.user.id
+    def doc_owner(who: access_routes.Caller, request: Request) -> int:
+        if who.kind == "user" and who.user is not None:
+            return who.user.id
+        if who.kind == "admin":
+            # The owner's browser sends the /admin Basic credentials on every request once
+            # /admin was opened: documents still belong to the signed-in user, if any.
+            user = resolve_caller(request, False, required=False)
+            if user is not None and user.user is not None:
+                return user.user.id
+        raise HTTPException(403, "Sign in with Google or GitHub to keep your own documents.")
 
     @app.get("/api/docs")
-    def list_docs(who: Annotated[access_routes.Caller, Depends(caller)]):
-        uid = doc_owner(who)
+    def list_docs(request: Request, who: Annotated[access_routes.Caller, Depends(caller)]):
+        uid = doc_owner(who, request)
         limits = get_docs().limits
         return {
             "docs": [vars(d) for d in get_docs().list(uid)],
@@ -739,7 +745,7 @@ def create_app(
         from cra.llm.base import LLMUnavailable
         from cra.tenant.docs import DocError
 
-        uid = doc_owner(who)
+        uid = doc_owner(who, request)
         limit = get_docs().limits.max_bytes
         data = await file.read(limit + 1)
         try:
@@ -752,8 +758,10 @@ def create_app(
         return vars(doc)
 
     @app.delete("/api/docs/{doc_id}", status_code=204)
-    def delete_doc(doc_id: int, who: Annotated[access_routes.Caller, Depends(caller)]):
-        uid = doc_owner(who)
+    def delete_doc(
+        request: Request, doc_id: int, who: Annotated[access_routes.Caller, Depends(caller)]
+    ):
+        uid = doc_owner(who, request)
         if not get_docs().delete(uid, doc_id):
             raise HTTPException(404, "No such document")
         get_access().log(f"user:{uid}", "doc_delete", str(doc_id))
