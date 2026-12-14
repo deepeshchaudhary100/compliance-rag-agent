@@ -7,3 +7,5 @@ After=network-online.target docker.service
 Type=oneshot
 TimeoutStartSec=3h
 ExecStart=/bin/bash /opt/cra/run-eval.sh --selftest
+# Then the weekly learning report email (discovery, self-test, tuning, eval, chat).
+ExecStart=/bin/bash /opt/cra/run-eval.sh --report
