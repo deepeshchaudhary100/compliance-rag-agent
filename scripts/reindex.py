@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cra.config import get_settings  # noqa: E402
-from cra.corpus.reindex import inputs_stamp, needs_rebuild  # noqa: E402
+from cra.corpus.reindex import inputs_stamp, should_rebuild  # noqa: E402
 
 NOTHING_TO_DO = 3
 PARTIAL = 4
@@ -24,7 +24,8 @@ def main() -> int:
     raw.mkdir(parents=True, exist_ok=True)
     flag = raw / "reindex-requested"
     stamp = settings.index_dir / "inputs-stamp.json"
-    if not flag.exists() and not needs_rebuild(sources, raw, stamp):
+    if not should_rebuild(sources, raw, stamp):
+        flag.unlink(missing_ok=True)  # a request on a complete, current index is a no-op
         print("index up to date")
         return NOTHING_TO_DO
     flag.unlink(missing_ok=True)
