@@ -226,7 +226,7 @@ html { scroll-behavior: smooth; }
 /* --- micro-interactions in the workbench */
 .magnetic { transition: transform .25s cubic-bezier(.2, .7, .2, 1); will-change: transform; }
 button:active, .button:active { transform: scale(.97); }
-#workbench { scroll-margin-top: 64px; }
+#workbench { scroll-margin-top: 64px; min-height: calc(100vh - 64px); align-content: start; }
 #workbench .panel { transition: transform .5s cubic-bezier(.2, .7, .2, 1), opacity .5s, box-shadow .3s; }
 #workbench .panel:hover { box-shadow: 0 12px 40px var(--shadow); }
 
@@ -308,3 +308,4 @@ body.over-intro .top .account, body.over-intro .top .account * { color: #cacace;
   .curtain { display: none; }
   .curtain-type span, .curtain-hint { animation: none; opacity: 1; transform: none; }
 }
+#banners { scroll-margin-top: 64px; }

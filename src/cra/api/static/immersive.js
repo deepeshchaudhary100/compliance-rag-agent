@@ -501,12 +501,13 @@
   if (curtain) {
     let seen = false;
     try {
-      seen = sessionStorage.getItem("cra-intro") === "1";
-      sessionStorage.setItem("cra-intro", "1");
+      // once per browser, not per visit
+      seen = localStorage.getItem("cra-intro") === "1";
+      localStorage.setItem("cra-intro", "1");
     } catch {
       // storage blocked: show it once per page load
     }
-    if (reduced || seen) {
+    if (reduced || seen || location.hash) {
       curtain.hidden = true;
     } else {
       const dismiss = () => {
