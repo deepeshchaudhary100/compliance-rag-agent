@@ -403,6 +403,19 @@ def create_app(
         log.info("reindex_requested")
         return {"next": "The rebuild starts within a minute; the eval runs after it."}
 
+    @app.post("/admin/eval", include_in_schema=False)
+    def eval_now(request: Request, _: Annotated[None, Depends(require_admin)]):
+        """Owner asks for an eval now: run-requested makes it due, start-now wakes the
+        service within a minute. It waits if the index is only partly built, and pauses
+        and resumes on its own when every model is out of quota."""
+        access_routes.check_origin(settings, request)
+        eval_dir = settings.data_dir / "eval"
+        eval_dir.mkdir(parents=True, exist_ok=True)
+        (eval_dir / "run-requested").touch()
+        (eval_dir / "start-now").touch()
+        log.info("eval_requested")
+        return {"next": "The eval starts within a minute (after the index, if it is rebuilding)."}
+
     @app.get("/admin/usage", include_in_schema=False)
     def usage_page(_: Annotated[None, Depends(require_admin)]):
         import html
@@ -519,14 +532,22 @@ def create_app(
                 building = (
                     f"<p><b>Index being rebuilt</b>: {prog['embedded']} of {prog['total']} "
                     f"chunks embedded. {meanwhile}</p>"
-                    "<form method='post' action='/admin/reindex'><button type='submit'>"
-                    "Continue the rebuild now</button> (after the embedding quota resets, "
-                    "08:00 UTC)</form>"
                 )
         except (OSError, ValueError, KeyError, TypeError):
             pass
+        actions = (
+            "<p><form method='post' action='/admin/reindex' style='display:inline'>"
+            "<button type='submit'>Embed and index now</button></form> embeds any chunk "
+            "not embedded yet (new or uploaded sources) and rebuilds the index; the eval "
+            "follows. Embedding quota resets 08:00 UTC.</p>"
+            "<p><form method='post' action='/admin/eval' style='display:inline'>"
+            "<button type='submit'>Run eval now</button></form> runs the eval on every "
+            "model; it waits for a rebuild in progress and resumes by itself after a quota "
+            "pause.</p>"
+        )
         sources_html = (
-            f"<h1>Indexed sources</h1>{building}<table><thead><tr><th>Source</th><th>Chunks</th>"
+            f"<h1>Indexed sources</h1>{building}{actions}"
+            "<table><thead><tr><th>Source</th><th>Chunks</th>"
             "<th>With a control id</th><th>Note</th></tr></thead>"
             f"<tbody>{''.join(src_rows)}</tbody></table>"
         )

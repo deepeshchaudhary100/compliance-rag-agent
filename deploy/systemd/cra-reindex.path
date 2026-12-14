@@ -1,8 +1,9 @@
 [Unit]
-Description=Rebuild the index soon after the owner uploads a source PDF on /admin/usage
+Description=Start the rebuild or eval soon after the owner uploads a source PDF or presses a button on /admin/usage
 
 [Path]
 PathExists=/opt/cra/data/raw/reindex-requested
+PathExists=/opt/cra/data/eval/start-now
 Unit=cra-eval.service
 
 [Install]
