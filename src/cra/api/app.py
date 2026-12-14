@@ -35,6 +35,7 @@ DEMO_SNAPSHOT = Path(__file__).resolve().parents[3] / "samples" / "gcp_snapshot_
 MAX_UPLOAD = 2 * 1024 * 1024
 RATE_LIMITED = "The model is rate-limited, try again in a minute"
 DAILY_QUOTA = "The model's free daily quota is used up; try again tomorrow"
+BUSY = "The model is busy and did not answer in time; please try again in a minute"
 MAX_FAILED_LOGINS = 10
 FAILED_LOGIN_WINDOW = 300  # seconds
 NOT_READY = "Index not built; run make ingest"
@@ -304,6 +305,10 @@ def create_app(
 
     rate = limiter.limit(lambda: settings.rate_limit)
 
+    from concurrent.futures import ThreadPoolExecutor
+
+    # Agent runs for /api/chat, so a request can stop waiting on a model that hangs.
+    chat_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="chat")
     resolve_caller = access_routes.install(
         app, settings, get_access, mailer, oauth, secret, Depends(require_admin)
     )
@@ -385,9 +390,21 @@ def create_app(
                 f"You have used your daily limit of {quota_user.daily_limit} questions. "
                 + access_routes.QUOTA_RESET,
             )
+        import contextvars
+        from concurrent.futures import TimeoutError as FutureTimeout
+
         try:
             extra = {"docs": docs} if docs is not None else {}
-            answer = agent_factory().run(body.question, snapshot=snapshot, **extra)
+            run = agent_factory().run
+            ctx = contextvars.copy_context()  # keeps request_id in the agent's logs
+            job = chat_pool.submit(ctx.run, run, body.question, snapshot=snapshot, **extra)
+            # Answer before the load balancer cuts the request (60 s): a model that hangs
+            # gets a clear "busy" reply instead of a bare 504. The late run is discarded.
+            answer = job.result(timeout=settings.chat_timeout_s)
+        except FutureTimeout as exc:
+            log.warning("chat_timeout", request_id=rid, seconds=settings.chat_timeout_s)
+            get_ledger().outcome("timeout", day)
+            raise HTTPException(503, BUSY) from exc
         except LLMUnavailable as exc:
             log.warning("llm_unavailable", request_id=rid, error=str(exc))
             get_ledger().outcome("llm_unavailable", day)
