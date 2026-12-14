@@ -41,6 +41,11 @@ def groq_retry_after(exc: Exception) -> float | None:
     """When an OpenAI-compatible provider (Groq) will answer again, from its headers."""
     if not isinstance(exc, httpx.HTTPStatusError):
         return None
+    # Groq sends its rate-limit reset headers on every response; they are a wait only on
+    # a rate limit (429) or overload (503). On a 400 tool_use_failed the daily request
+    # window ("21m36s") would bench a model that only needs another sample.
+    if exc.response.status_code not in (429, 503):
+        return None
     h = exc.response.headers
     for name in ("retry-after", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
         if name in h:
@@ -150,6 +155,16 @@ class OpenAICompatChat:
                 sleep=self._sleep,
                 retry_after_of=groq_retry_after,
             )
+        except LLMUnavailable as exc:
+            cause = exc.__cause__
+            if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code == 400:
+                # Malformed tool calls on every attempt: the next model answers; this one
+                # is not benched (it is fine for the next question). Keep Groq's reason.
+                raise LLMUnavailable(
+                    f"{self.model} refused the request (400): {cause.response.text[:300]}",
+                    retry_after=0,
+                ) from cause
+            raise
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 # Retired or unknown model (Groq shuts models down): unavailable, so a

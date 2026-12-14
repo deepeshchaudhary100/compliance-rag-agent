@@ -263,3 +263,37 @@ def test_request_this_model_cannot_take_moves_the_chain_on(status, code):
     with pytest.raises(LLMUnavailable) as info:
         _chat(handler).generate([Message("user", "hi")], [])
     assert info.value.retry_after == 0
+
+
+def test_malformed_tool_call_is_retried_not_benched_by_rate_limit_headers():
+    # Groq sends x-ratelimit-reset-requests (e.g. "21m36s", the daily request window) on
+    # every response. On a 400 tool_use_failed that is not a wait: the model was benched
+    # for 21 minutes (seen 2026-12-14) instead of being sampled again.
+    headers = {"x-ratelimit-reset-requests": "21m36s", "x-ratelimit-reset-tokens": "7.2s"}
+    responses = [
+        httpx.Response(
+            400, headers=headers, json={"error": {"code": "tool_use_failed", "message": "bad"}}
+        ),
+        _reply({"role": "assistant", "content": "ok"}),
+    ]
+
+    def handler(request):
+        return responses.pop(0)
+
+    assert _chat(handler).generate([Message("user", "q")], TOOLS).text == "ok"
+
+
+def test_repeated_malformed_tool_calls_move_on_without_a_bench_and_say_why():
+    headers = {"x-ratelimit-reset-requests": "21m36s"}
+
+    def handler(request):
+        return httpx.Response(
+            400,
+            headers=headers,
+            json={"error": {"code": "tool_use_failed", "message": "Failed to call a function"}},
+        )
+
+    with pytest.raises(LLMUnavailable) as err:
+        _chat(handler).generate([Message("user", "q")], TOOLS)
+    assert err.value.retry_after == 0  # the next model answers; this one is not benched
+    assert "tool_use_failed" in str(err.value)  # the reason shows on /admin/usage
