@@ -226,7 +226,7 @@ def test_usage_page_shows_index_build_progress(env, tmp_path):
     (idx / "progress.json").write_text(json.dumps({"embedded": 300, "total": 764}))
     admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
     page = admin.get("/admin/usage").text
-    assert "Index being rebuilt" in page and "300 of 764" in page
+    assert "Embed and index" in page and "300 of 764" in page
 
 
 def test_owner_can_start_a_reindex_now(env, tmp_path):
@@ -263,3 +263,61 @@ def test_owner_can_start_the_eval_now(env, tmp_path):
     assert r.status_code == 303 and r.headers["location"].startswith("/admin/usage")
     assert (tmp_path / "eval" / "run-requested").exists()  # makes it due
     assert (tmp_path / "eval" / "start-now").exists()  # wakes the service now
+
+
+def _page(app):
+    return TestClient(app, base_url="https://rag.example", headers=ADMIN).get("/admin/usage").text
+
+
+def _button(page, action):
+    form = page[page.index(f"action='{action}'") :]
+    return form[: form.index("</form>")]
+
+
+def test_only_the_current_step_is_clickable_index_first(env, tmp_path):
+    import json as _json
+
+    c, _, _, app = env
+    (tmp_path / "index").mkdir(exist_ok=True)
+    (tmp_path / "index" / "progress.json").write_text(
+        _json.dumps({"embedded": 3375, "total": 3438, "updated_at": "2026-12-14T00:00:00+00:00"})
+    )
+    (tmp_path / "index" / "partial.json").write_text('{"indexed": 3375, "total": 3438}')
+    page = _page(app)
+    assert "3375 of 3438" in page
+    assert "disabled" not in _button(page, "/admin/reindex")
+    assert "disabled" in _button(page, "/admin/eval")  # the eval needs the full index
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    assert admin.post("/admin/eval", follow_redirects=False).status_code == 409
+    assert not (tmp_path / "eval" / "start-now").exists()
+
+
+def test_eval_is_the_step_once_the_index_is_complete(env, tmp_path):
+    import json as _json
+
+    c, _, _, app = env
+    (tmp_path / "index").mkdir(exist_ok=True)
+    (tmp_path / "index" / "progress.json").write_text(
+        _json.dumps({"embedded": 3438, "total": 3438, "updated_at": "2026-12-14T00:00:00+00:00"})
+    )
+    page = _page(app)
+    assert "3438 of 3438" in page and "complete" in page
+    assert "disabled" in _button(page, "/admin/reindex")
+    assert "disabled" not in _button(page, "/admin/eval")
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    assert admin.post("/admin/reindex", follow_redirects=False).status_code == 409
+
+
+def test_running_eval_shows_questions_scored_and_cannot_be_started_twice(env, tmp_path):
+    import json as _json
+
+    c, _, _, app = env
+    ev = tmp_path / "eval"
+    ev.mkdir(exist_ok=True)
+    (ev / "running").touch()
+    (ev / "checkpoint.jsonl").write_text(
+        "\n".join(_json.dumps({"key": f"m\tq{i}", "rec": {}}) for i in range(3)) + "\n"
+    )
+    page = _page(app)
+    assert "3 of " in page and "questions scored" in page
+    assert "disabled" in _button(page, "/admin/eval")
