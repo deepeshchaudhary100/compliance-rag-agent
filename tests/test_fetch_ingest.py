@@ -42,3 +42,25 @@ def test_ingest_reports_missing_files(tmp_path):
     chunks, problems = build_chunks(tmp_path, [HTML_SRC])
     assert chunks == []
     assert "missing" in problems[0]
+
+
+def test_parsed_text_is_cached_so_a_reindex_does_not_parse_again(tmp_path, monkeypatch):
+    # Parsing the NIST PDF takes ~4 minutes on the VM; a reindex after another source
+    # changed should not parse the unchanged files again.
+    import cra.corpus.ingest as ingest
+
+    raw, cache = tmp_path / "raw", tmp_path / "cache"
+    raw.mkdir()
+    page = raw / "gcp-security.html"
+    page.write_text("<h1>Firewalls</h1><p>Avoid 0.0.0.0/0 for SSH.</p>")
+    calls = []
+    real = ingest.parse_file
+    monkeypatch.setattr(ingest, "parse_file", lambda p: calls.append(p.name) or real(p))
+    first, _ = build_chunks(raw, [HTML_SRC], cache_dir=cache)
+    again, _ = build_chunks(raw, [HTML_SRC], cache_dir=cache)
+    assert calls == ["gcp-security.html"]  # parsed once
+    assert again == first
+    page.write_text("<h1>Firewalls</h1><p>Changed: avoid 0.0.0.0/0 for RDP too.</p>")
+    changed, _ = build_chunks(raw, [HTML_SRC], cache_dir=cache)
+    assert calls == ["gcp-security.html", "gcp-security.html"]  # a changed file is parsed
+    assert changed != first
