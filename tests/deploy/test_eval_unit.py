@@ -159,7 +159,8 @@ def test_reindex_runs_first_and_is_triggered_by_the_upload_flag():
     raw = (ROOT / "deploy/systemd/cra-eval.service").read_text()
     assert raw.index("--reindex-if-requested") < raw.index("--examples-if-due")
     path = _unit("cra-reindex.path")
-    assert path["Path"]["PathExists"] == "/opt/cra/data/raw/reindex-requested"
+    text = (ROOT / "deploy/systemd/cra-reindex.path").read_text()
+    assert "PathExists=/opt/cra/data/raw/reindex-requested" in text
     assert path["Path"]["Unit"] == "cra-eval.service"
     script = SCRIPT.read_text()
     # a rebuilt index invalidates the last eval: one is requested after the rebuild
@@ -181,3 +182,14 @@ def test_not_due_while_the_index_is_only_partly_built(tmp_path):
 def test_partial_reindex_is_not_a_failure():
     # rc 4: part of the index embedded, the rest waits for quota; retried next hour.
     assert "4)" in SCRIPT.read_text()
+
+
+def test_eval_button_wakes_the_service_without_a_loop():
+    path = (ROOT / "deploy/systemd/cra-reindex.path").read_text()
+    assert "PathExists=/opt/cra/data/eval/start-now" in path
+    # The wake-up flag is removed as the run starts, so a paused eval does not restart
+    # the service over and over (run-requested stays and only makes it due).
+    svc = (ROOT / "deploy/systemd/cra-eval.service").read_text()
+    assert "ExecStartPre=/bin/rm -f /opt/cra/data/eval/start-now" in svc
+    ops = (ROOT / "deploy/ops.sh").read_text()
+    assert "systemctl restart cra-reindex.path" in ops  # a changed path unit applies

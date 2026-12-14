@@ -247,3 +247,19 @@ def test_owner_can_start_a_reindex_now(env, tmp_path):
     r = admin.post("/admin/reindex")
     assert r.status_code == 200, r.text
     assert (tmp_path / "raw" / "reindex-requested").exists()
+
+
+def test_owner_can_start_the_eval_now(env, tmp_path):
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    # Both actions are always on the page, not only while the index is partly built.
+    assert "action='/admin/reindex'" in page and "action='/admin/eval'" in page
+    assert TestClient(app, base_url="https://rag.example").post("/admin/eval").status_code in (
+        401,
+        403,
+    )
+    r = admin.post("/admin/eval")
+    assert r.status_code == 200, r.text
+    assert (tmp_path / "eval" / "run-requested").exists()  # makes it due
+    assert (tmp_path / "eval" / "start-now").exists()  # wakes the service now

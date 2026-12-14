@@ -6,6 +6,8 @@ After=network-online.target docker.service
 [Service]
 Type=oneshot
 TimeoutStartSec=6h
+# The eval button's wake-up flag goes first, so a paused eval cannot restart the unit.
+ExecStartPre=/bin/rm -f /opt/cra/data/eval/start-now
 ExecStartPre=/bin/bash /opt/cra/run-eval.sh --cleanup
 ExecStart=/bin/bash /opt/cra/run-eval.sh --reindex-if-requested
 ExecStart=/bin/bash /opt/cra/run-eval.sh --examples-if-due
