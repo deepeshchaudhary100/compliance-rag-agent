@@ -196,4 +196,6 @@ def test_run_eval_gives_the_judge_backups():
     from pathlib import Path
 
     script = (Path(__file__).resolve().parents[2] / "deploy/run-eval.sh").read_text()
-    assert "--judge-model gemma-4-31b-it,gemini-3.1-flash-lite,gemini-3.5-flash-lite" in script
+    # Flash-Lite first: it answers in seconds, while Gemma's 504s cost ~90 s per question.
+    # 500 requests/day each is far above the ~80 judge calls of a run; Gemma stays as backup.
+    assert "--judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it" in script
