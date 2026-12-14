@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -47,6 +48,18 @@ Rules:
 5. Fixes are drafts for a human to review; never claim anything was changed.
 6. Answers are not legal, audit or compliance advice.
 Keep answers short and concrete. Do not start with "{GENERAL_LABEL}"; the app adds it."""
+
+
+def _describe(call: ToolCall) -> str:
+    """What a tool call is doing, in words for the user."""
+    query = str(call.args.get("query", ""))[:120]
+    if call.name == "search_controls":
+        return f"Searching the standards: \u201c{query}\u201d"
+    if call.name == "web_search":
+        return f"Searching the web: \u201c{query}\u201d"
+    if "audit" in call.name or "snapshot" in call.name:
+        return "Checking the GCP snapshot"
+    return f"Using {call.name}"
 
 
 class Citation(BaseModel):
@@ -111,8 +124,16 @@ class Agent:
         question: str,
         snapshot: Snapshot | None = None,
         docs: DocSearcher | None = None,
+        on_event: Callable[[dict], None] | None = None,
     ) -> AgentAnswer:
+        """on_event: called with {"type": "step", "text": ...} as the run progresses (the
+        streaming chat shows these to the user)."""
         state = _RunState(snapshot=snapshot, docs=docs)
+
+        def step(text: str) -> None:
+            if on_event is not None:
+                on_event({"type": "step", "text": text})
+
         user = question
         if snapshot is not None:
             # Findings come from code, so they are computed whether or not the model asks.
@@ -129,7 +150,8 @@ class Agent:
         )
 
         final: str | None = None
-        for _ in range(self.max_steps):
+        for i in range(self.max_steps):
+            step("Thinking" if i == 0 else "Reading the results")
             started = time.perf_counter()
             resp = self.llm.generate(messages, tools)
             state.trace.append(
@@ -153,8 +175,10 @@ class Agent:
                 )
             )
             for call in resp.tool_calls:
+                step(_describe(call))
                 messages.append(Message("tool", self._run_tool(call, state), tool_name=call.name))
 
+        step("Writing the answer")
         return self._finish(final, state)
 
     # --- tools -------------------------------------------------------------

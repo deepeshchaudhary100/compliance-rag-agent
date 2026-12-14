@@ -339,13 +339,9 @@ def create_app(
             return []
         return data if isinstance(data, list) else []
 
-    @app.post("/api/chat")
-    @rate
-    def chat(
-        request: Request,
-        body: ChatRequest,
-        who: Annotated[access_routes.Caller, Depends(caller)],
-    ):
+    def answer_question(request: Request, body: ChatRequest, who, on_event=None, deadline=None):
+        """The chat request, shared by /api/chat and /api/chat/stream. deadline: seconds the
+        agent may take (None: no limit here; the stream has its own)."""
         from cra.agent.agent import DONT_KNOW
         from cra.llm.base import LLMUnavailable
         from cra.ops.store import cache_key
@@ -395,12 +391,17 @@ def create_app(
 
         try:
             extra = {"docs": docs} if docs is not None else {}
+            if on_event is not None:
+                extra["on_event"] = on_event
             run = agent_factory().run
-            ctx = contextvars.copy_context()  # keeps request_id in the agent's logs
-            job = chat_pool.submit(ctx.run, run, body.question, snapshot=snapshot, **extra)
-            # Answer before the load balancer cuts the request (60 s): a model that hangs
-            # gets a clear "busy" reply instead of a bare 504. The late run is discarded.
-            answer = job.result(timeout=settings.chat_timeout_s)
+            if deadline is None:
+                answer = run(body.question, snapshot=snapshot, **extra)
+            else:
+                ctx = contextvars.copy_context()  # keeps request_id in the agent's logs
+                job = chat_pool.submit(ctx.run, run, body.question, snapshot=snapshot, **extra)
+                # Answer before the load balancer cuts the request (60 s): a model that
+                # hangs gets a clear "busy" reply instead of a bare 504.
+                answer = job.result(timeout=deadline)
         except FutureTimeout as exc:
             log.warning("chat_timeout", request_id=rid, seconds=settings.chat_timeout_s)
             get_ledger().outcome("timeout", day)
@@ -421,6 +422,71 @@ def create_app(
             get_access().add_usage(quota_user.id, day)
             remaining = quota_user.remaining(used + 1)
         return {**result, "request_id": rid, "remaining": remaining, "cached": False}
+
+    @app.post("/api/chat")
+    @rate
+    def chat(
+        request: Request,
+        body: ChatRequest,
+        who: Annotated[access_routes.Caller, Depends(caller)],
+    ):
+        return answer_question(request, body, who, deadline=settings.chat_timeout_s)
+
+    @app.post("/api/chat/stream")
+    @rate
+    def chat_stream(
+        request: Request,
+        body: ChatRequest,
+        who: Annotated[access_routes.Caller, Depends(caller)],
+    ):
+        """Server-sent events: {"type": "step"} as the agent works, then one {"type":
+        "answer"} (the /api/chat body) or {"type": "error", "status", "detail"}. A comment
+        line every 10 s keeps the load balancer from closing a quiet connection."""
+        import contextvars
+        import queue
+        import time as _time
+
+        from fastapi.responses import StreamingResponse
+
+        events: queue.Queue = queue.Queue()
+
+        def work():
+            try:
+                events.put({"type": "answer", **answer_question(request, body, who, events.put)})
+            except HTTPException as exc:
+                events.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
+            except Exception:  # noqa: BLE001 - the stream must end with an event
+                log.exception("chat_stream_failed")
+                events.put({"type": "error", "status": 500, "detail": "Internal error"})
+            finally:
+                events.put(None)
+
+        chat_pool.submit(contextvars.copy_context().run, work)
+
+        def stream():
+            ends = _time.monotonic() + settings.chat_stream_timeout_s
+            while True:
+                try:
+                    item = events.get(timeout=10)
+                except queue.Empty:
+                    if _time.monotonic() > ends:
+                        yield (
+                            "data: "
+                            + json.dumps({"type": "error", "status": 503, "detail": BUSY})
+                            + "\n\n"
+                        )
+                        return
+                    yield ": still working\n\n"
+                    continue
+                if item is None:
+                    return
+                yield f"data: {json.dumps(item)}\n\n"
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.post("/api/deploy-hook", include_in_schema=False, status_code=202)
     def deploy_hook(request: Request):

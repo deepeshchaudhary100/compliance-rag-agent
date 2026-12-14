@@ -9,7 +9,9 @@
 }
 
 {$SITE_ADDRESS} {
-	encode gzip
+	# The streaming chat sends progress events as they happen; gzip would hold them back.
+	@compress not path /api/chat/stream
+	encode @compress gzip
 	header {
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
@@ -25,6 +27,14 @@
 			max_size 64MB
 		}
 		reverse_proxy app:8000
+	}
+	handle /api/chat/stream {
+		request_body {
+			max_size 3MB
+		}
+		reverse_proxy app:8000 {
+			flush_interval -1
+		}
 	}
 	handle {
 		request_body {

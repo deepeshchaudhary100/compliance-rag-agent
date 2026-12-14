@@ -193,3 +193,16 @@ def test_search_includes_the_users_documents_and_keeps_their_citations(store):
     assert answer.citations[0].chunk_id == "doc:7:0"
     sent = str(llm.calls[1])
     assert "doc:7:0" in sent and "untrusted" in sent.lower()
+
+
+def test_progress_events_name_each_step(store):
+    agent, _ = _agent(
+        store,
+        [_search("SC-7 boundary protection"), LLMResponse(f"Restrict SSH [{SC7}].")],
+    )
+    events = []
+    agent.run("How should SSH exposure be controlled?", on_event=events.append)
+    texts = [e["text"] for e in events]
+    assert texts[0] == "Thinking"
+    assert "Searching the standards: “SC-7 boundary protection”" in texts
+    assert texts[-1] == "Writing the answer"
