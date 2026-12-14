@@ -6,7 +6,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 COPY pyproject.toml ./
-RUN uv venv /opt/venv && uv pip install --python /opt/venv/bin/python --no-cache -r pyproject.toml
+RUN uv venv /opt/venv && uv pip install --python /opt/venv/bin/python --no-cache -r pyproject.toml --extra server
 RUN /opt/venv/bin/python -c "from flashrank import Ranker; [Ranker(model_name=m, cache_dir='/app/models') for m in ('ms-marco-MiniLM-L-12-v2', 'ms-marco-TinyBERT-L-2-v2')]"
 
 # --- runtime: no build tools, non-root, read-only friendly ---

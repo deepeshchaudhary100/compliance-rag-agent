@@ -27,5 +27,6 @@ tools to those hosts. The server must not get a second, weaker way in.
 
 - One security boundary (the REST API) for the website, scripts and MCP hosts.
 - A leaked token is limited to that user's access and daily limit until it is revoked.
-- Installing `cra-mcp` today pulls the whole package; a slim client package would be the
-  next step if it gets real use.
+- Installing `cra-mcp` (`compliance-rag-agent[mcp]`) pulls only `httpx` and the MCP SDK;
+  the server stack (Chroma, flashrank, FastAPI, google-genai, pypdf) is the `[server]`
+  extra that the image installs.

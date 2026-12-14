@@ -32,7 +32,7 @@ jobs:
       - name: Install
         run: |
           uv venv -p 3.12 .venv
-          uv pip install -p .venv -e ".[dev]"
+          uv pip install -p .venv -e ".[server,dev]"
       - name: Lint
         run: .venv/bin/ruff check src tests scripts && .venv/bin/ruff format --check src tests scripts
       - name: Unit tests (includes terraform fmt check of generated fixes)
