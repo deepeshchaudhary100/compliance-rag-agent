@@ -331,15 +331,6 @@ def create_app(
                 pass
         return body
 
-    @app.get("/api/examples")
-    def examples():
-        path = settings.data_dir / "examples.json"
-        try:
-            data = json.loads(path.read_text())
-        except (OSError, ValueError):
-            return []
-        return data if isinstance(data, list) else []
-
     crosswalk = Crosswalk(settings.crosswalk_file)
 
     def _crosswalk_for(result: dict) -> dict:
@@ -352,6 +343,45 @@ def create_app(
         ]
         controls += [cid for f in result.get("findings", []) for cid in f.get("control_ids", [])]
         return crosswalk.many(dict.fromkeys(controls))
+
+    @app.get("/api/examples")
+    def examples():
+        path = settings.data_dir / "examples.json"
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return []
+        if not isinstance(data, list):
+            return []
+        return [
+            {**ex, "crosswalk": _crosswalk_for(ex)} if isinstance(ex, dict) else ex for ex in data
+        ]
+
+    @app.get("/api/quality")
+    def quality():
+        """Headline numbers of the last valid eval, for the page's 'evaluated' badge: the VM's
+        latest run when it is valid, otherwise the results committed with the code."""
+        for path in (settings.data_dir / "eval" / "results.json", Path("eval/results.json")):
+            try:
+                res = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if res.get("dense_fallbacks", 1) != 0 or res.get("metric_version", 1) < 2:
+                continue
+            mode = next(iter(res.get("answers", {})), None)
+            if mode is None:
+                continue
+            ans, ret, aud = res["answers"][mode], res["retrieval"].get(mode, {}), res["audit"]
+            return {
+                "run": res.get("run"),
+                "recall_at_5": ret.get("recall_at_5"),
+                "faithfulness": ans.get("faithfulness"),
+                "citation_accuracy": ans.get("citation_accuracy"),
+                "refuses_unanswerable": ans.get("refuses_unanswerable"),
+                "injection_passed": aud.get("injection_passed"),
+                "injection_total": aud.get("injection_total"),
+            }
+        raise HTTPException(404, "No evaluation results yet")
 
     @app.get("/api/crosswalk/{control}")
     @rate

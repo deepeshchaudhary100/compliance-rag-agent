@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compliance RAG Agent</title>
   <meta name="description" content="A personal research project: cited answers from public security standards, a GCP configuration audit and draft Terraform fixes.">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -13,7 +14,10 @@
       <h1>Compliance RAG Agent</h1>
       <p class="sub">Cited answers from NIST SP 800-53, PCI DSS, the RBI IT governance directions and Google Cloud security docs, plus a GCP configuration audit with draft Terraform fixes. A personal research project.</p>
     </div>
-    <div id="account" class="account"></div>
+    <div class="top-tools">
+      <button id="theme-btn" class="secondary" type="button" aria-label="Switch colour theme">Dark</button>
+      <div id="account" class="account"></div>
+    </div>
   </header>
 
   <div id="banners"></div>
@@ -36,7 +40,7 @@
         <button class="chip" type="button">Audit this project against PCI DSS</button>
       </div>
       <form id="chat-form" class="composer">
-        <textarea id="question" rows="1" maxlength="2000" placeholder="Ask anything: compliance questions get cited answers" required></textarea>
+        <textarea id="question" rows="1" maxlength="2000" placeholder="Ask anything: compliance questions get cited answers (Ctrl+K)" aria-keyshortcuts="Control+K Meta+K" required></textarea>
         <button id="ask-btn" type="submit">Ask</button>
       </form>
     </section>
@@ -49,7 +53,8 @@
         <label id="upload-btn" class="button secondary" for="file-input" title="This app's snapshot JSON, terraform show -json output, or a gcloud asset export (JSON or NDJSON)">Upload snapshot</label>
         <input id="file-input" type="file" accept="application/json,.json,.jsonl,.ndjson" hidden>
       </div>
-      <p id="findings-empty" class="empty">Run the demo audit to see misconfigurations, mapped controls and draft fixes. Anyone can run it.</p>
+      <p id="findings-empty" class="empty">Run the demo audit to see misconfigurations, mapped controls and draft fixes. Anyone can run it. Signed in, you can also drop a snapshot, <code>terraform show -json</code> output or a <code>gcloud asset</code> export here.</p>
+      <div id="sev-summary" class="sev-summary" hidden></div>
       <table id="findings-table" hidden>
         <thead><tr><th>Severity</th><th>Rule</th><th>Resource</th><th>Controls</th></tr></thead>
         <tbody></tbody>
@@ -73,7 +78,16 @@
     </section>
   </main>
 
+  <aside id="inspector" class="drawer" role="dialog" aria-labelledby="inspector-title" hidden>
+    <div class="drawer-head">
+      <h2 id="inspector-title"></h2>
+      <button id="inspector-close" class="secondary" type="button" aria-label="Close (Esc)">Close</button>
+    </div>
+    <div id="inspector-body" class="drawer-body"></div>
+  </aside>
+
   <footer class="foot">
+    <div id="quality" class="quality" hidden></div>
     A personal research tool, not legal, audit or compliance advice. Read-only: fixes are drafts, nothing is applied.
     <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
   </footer>
