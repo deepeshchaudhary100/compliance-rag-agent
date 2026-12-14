@@ -495,6 +495,59 @@ def create_app(
             "when the reindex watcher is on), then the eval runs again.",
         }
 
+    # --- new publishers proposed by discovery (owner decides from an email link) ---
+
+    @app.get("/admin/publisher", include_in_schema=False)
+    def publisher_confirm(token: str = ""):
+        import html
+
+        from cra.corpus.proposals import read_decision_token
+
+        parsed = read_decision_token(secret, token)
+        if parsed is None:
+            return access_routes._page(
+                "Link expired or invalid", "<p>This link is invalid or expired.</p>", 400
+            )
+        host, action = parsed
+        esc = html.escape
+        try:
+            state = json.loads((settings.data_dir / "discovery" / "proposals.json").read_text())
+        except (OSError, ValueError):
+            state = {}
+        links = "".join(f"<li>{esc(u)}</li>" for u in state.get(host, {}).get("links", [])[:10])
+        body = (
+            f"<p>Site: <strong>{esc(host)}</strong>. Trusted documents link to:</p>"
+            f"<ul>{links}</ul><p>Approve only if its terms allow indexing its public "
+            "documents. Approving lets discovery fetch these documents (only these, on "
+            "this site) and index them.</p>"
+            "<form method='post' action='/admin/publisher'>"
+            f"<input type='hidden' name='token' value='{esc(token)}'>"
+            f"<button type='submit'>Confirm: {esc(action)}</button></form>"
+        )
+        return access_routes._page(f"{action.capitalize()} {esc(host)}?", body)
+
+    @app.post("/admin/publisher", include_in_schema=False)
+    def publisher_decide(request: Request, token: Annotated[str, Form()]):
+        import html
+
+        from cra.corpus.proposals import decide, read_decision_token
+
+        access_routes.check_origin(settings, request)
+        parsed = read_decision_token(secret, token)
+        if parsed is None:
+            return access_routes._page(
+                "Link expired or invalid", "<p>This link is invalid or expired.</p>", 400
+            )
+        host, action = parsed
+        result = decide(
+            settings.data_dir / "discovery" / "proposals.json",
+            settings.data_dir / "publishers-approved.yaml",
+            host,
+            action,
+        )
+        log.info("publisher_decision", host=host, action=action, result=result)
+        return access_routes._page("Done", f"<p>{html.escape(host)}: {html.escape(result)}.</p>")
+
     @app.post("/admin/reindex", include_in_schema=False)
     def reindex_now(request: Request, _: Annotated[None, Depends(require_admin)]):
         """Owner starts the index rebuild now (e.g. right after the embedding quota

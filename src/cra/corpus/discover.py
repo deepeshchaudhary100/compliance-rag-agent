@@ -46,6 +46,8 @@ class Discoverer:
         self.get = get
         self.sleep = sleep
         self._robots: dict[str, RobotFileParser] = {}
+        # Links from trusted pages to other sites (never fetched): host -> (page, link).
+        self.outbound: dict[str, set[tuple[str, str]]] = {}
         self.raw.mkdir(parents=True, exist_ok=True)
         try:
             self.state = json.loads((self.raw / STATE).read_text())
@@ -90,7 +92,12 @@ class Discoverer:
         c = pub.crawl
         follow, docs_re = re.compile(c.follow), re.compile(c.documents)
         seen, docs, errors = set(), [], []
-        frontier = [(u, 0) for u in c.seeds]
+        frontier = []
+        for u in c.seeds:
+            if c.include_seeds and docs_re.search(u) and self._allowed_scheme_host(u, pub):
+                docs.append(u)
+            else:
+                frontier.append((u, 0))
         pages = 0
         while frontier and pages < MAX_PAGES:
             url, depth = frontier.pop(0)
@@ -105,6 +112,9 @@ class Discoverer:
                 continue
             for link in self._links(url, body):
                 if not self._allowed_scheme_host(link, pub):
+                    host = urlparse(link).hostname
+                    if urlparse(link).scheme == "https" and host:
+                        self.outbound.setdefault(host, set()).add((url, link))
                     continue
                 if docs_re.search(link) and link not in docs:
                     docs.append(link)

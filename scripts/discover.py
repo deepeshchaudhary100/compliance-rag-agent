@@ -17,6 +17,7 @@ from cra.access.mailer import build_mailer  # noqa: E402
 from cra.config import get_settings  # noqa: E402
 from cra.corpus.discover import Discoverer  # noqa: E402
 from cra.corpus.models import load_sources  # noqa: E402
+from cra.corpus.proposals import make_decision_token, update_proposals  # noqa: E402
 from cra.corpus.publishers import load_publishers  # noqa: E402
 
 UA = "compliance-rag-agent/0.1 (+https://rag.vexibit.com; weekly document check)"
@@ -24,7 +25,9 @@ UA = "compliance-rag-agent/0.1 (+https://rag.vexibit.com; weekly document check)
 
 def main() -> int:
     settings = get_settings()
-    publishers = load_publishers(Path("publishers.yaml"))
+    publishers = load_publishers(
+        Path("publishers.yaml"), extra=settings.data_dir / "publishers-approved.yaml"
+    )
     hosts = {d for p in publishers for d in p.domains}
     client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True, timeout=60)
 
@@ -45,7 +48,8 @@ def main() -> int:
     chunks_file = settings.index_dir / "chunks.jsonl"
     indexed = sum(1 for _ in chunks_file.open()) if chunks_file.exists() else 0
     allow_new = indexed < settings.max_index_chunks
-    report = Discoverer(settings.raw_dir, get).run(publishers, known, allow_new=allow_new)
+    discoverer = Discoverer(settings.raw_dir, get)
+    report = discoverer.run(publishers, known, allow_new=allow_new)
     report["indexed_chunks"], report["max_index_chunks"] = indexed, settings.max_index_chunks
     out = settings.data_dir / "discovery"
     out.mkdir(parents=True, exist_ok=True)
@@ -65,6 +69,32 @@ def main() -> int:
     if news and to:
         build_mailer(settings).send(
             to, "rag.vexibit.com: new version of a licensed standard", "\n".join(news)
+        )
+
+    # Official sites that trusted documents keep linking to: proposed once, by email.
+    proposals = update_proposals(out / "proposals.json", discoverer.outbound, known_hosts=hosts)
+    report["proposed_publishers"] = [p["host"] for p in proposals]
+    (out / "report.json").write_text(json.dumps(report, indent=2))
+    base = (settings.public_url or "").rstrip("/")
+    secret = settings.session_secret
+    if proposals and to and base and secret:
+        lines = []
+        for p in proposals:
+            ok = make_decision_token(secret, p["host"], "approve")
+            no = make_decision_token(secret, p["host"], "reject")
+            lines.append(
+                f"{p['host']} is linked from {len(p['pages'])} pages of trusted publishers, "
+                f"e.g. {p['links'][0]}\n"
+                f"Approve: {base}/admin/publisher?token={ok}\n"
+                f"Reject:  {base}/admin/publisher?token={no}\n"
+            )
+        build_mailer(settings).send(
+            to,
+            "rag.vexibit.com: new trusted source proposed",
+            "Discovery found official sites that trusted documents often cite. Approve one "
+            "only if its terms allow indexing its public documents; then the linked "
+            "documents (only those) are indexed automatically. Links expire in 30 days.\n\n"
+            + "\n".join(lines),
         )
     return 0
 
