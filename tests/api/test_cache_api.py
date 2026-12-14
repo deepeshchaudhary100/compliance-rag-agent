@@ -244,8 +244,8 @@ def test_owner_can_start_a_reindex_now(env, tmp_path):
         403,
     )
     assert not (tmp_path / "raw" / "reindex-requested").exists()
-    r = admin.post("/admin/reindex")
-    assert r.status_code == 200, r.text
+    r = admin.post("/admin/reindex", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/usage")
     assert (tmp_path / "raw" / "reindex-requested").exists()
 
 
@@ -259,7 +259,7 @@ def test_owner_can_start_the_eval_now(env, tmp_path):
         401,
         403,
     )
-    r = admin.post("/admin/eval")
-    assert r.status_code == 200, r.text
+    r = admin.post("/admin/eval", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/usage")
     assert (tmp_path / "eval" / "run-requested").exists()  # makes it due
     assert (tmp_path / "eval" / "start-now").exists()  # wakes the service now

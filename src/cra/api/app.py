@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -401,7 +401,7 @@ def create_app(
         raw.mkdir(parents=True, exist_ok=True)
         (raw / "reindex-requested").touch()
         log.info("reindex_requested")
-        return {"next": "The rebuild starts within a minute; the eval runs after it."}
+        return RedirectResponse("/admin/usage?started=reindex", status_code=303)
 
     @app.post("/admin/eval", include_in_schema=False)
     def eval_now(request: Request, _: Annotated[None, Depends(require_admin)]):
@@ -414,7 +414,7 @@ def create_app(
         (eval_dir / "run-requested").touch()
         (eval_dir / "start-now").touch()
         log.info("eval_requested")
-        return {"next": "The eval starts within a minute (after the index, if it is rebuilding)."}
+        return RedirectResponse("/admin/usage?started=eval", status_code=303)
 
     @app.get("/admin/usage", include_in_schema=False)
     def usage_page(_: Annotated[None, Depends(require_admin)]):
