@@ -185,6 +185,10 @@ class Crosswalk:
             self._mtime = mtime
         return self._controls
 
+    def size(self) -> int:
+        """How many SP 800-53 controls have a NIST mapping."""
+        return len(self._load())
+
     def available(self) -> bool:
         return bool(self._load())
 

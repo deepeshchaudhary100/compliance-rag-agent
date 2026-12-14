@@ -357,6 +357,30 @@ def create_app(
             {**ex, "crosswalk": _crosswalk_for(ex)} if isinstance(ex, dict) else ex for ex in data
         ]
 
+    @app.get("/api/stats")
+    def stats():
+        """Live numbers for the intro: indexed chunks per source, audit rules, NIST crosswalk
+        size and the last evaluation (null until one exists)."""
+        from cra.audit.rules import RULES
+
+        sources: dict[str, int] = {}
+        try:
+            if store.is_ready() and hasattr(store, "source_counts"):
+                sources = {k: v["chunks"] for k, v in store.source_counts().items()}
+        except Exception:  # noqa: BLE001 - numbers for a page; never fail it
+            sources = {}
+        try:
+            evaluation = quality()
+        except HTTPException:
+            evaluation = None
+        return {
+            "chunks": sum(sources.values()),
+            "sources": sources,
+            "rules": len(RULES),
+            "crosswalk_controls": crosswalk.size(),
+            "eval": evaluation,
+        }
+
     @app.get("/api/quality")
     def quality():
         """Headline numbers of the last valid eval, for the page's 'evaluated' badge: the VM's

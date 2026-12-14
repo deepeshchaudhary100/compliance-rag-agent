@@ -528,6 +528,7 @@ $("#chat-form").addEventListener("submit", async (event) => {
     const data = await streamChat(body, (text) => {
       status.textContent = text + "…";
       steps.push({ text, at: performance.now() - started });
+      window.dispatchEvent(new CustomEvent("cra:step", { detail: text }));
     });
     const node = renderAnswer(data);
     if (steps.length) node.append(traceNode(steps, performance.now() - started));
