@@ -200,3 +200,5 @@ body.plain { background: var(--bg); }
   padding: 0.4rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .tokens-head { margin-top: 1.25rem; }
 .banner code { overflow-wrap: anywhere; user-select: all; }
+
+.typing .typing-status{margin-left:.5rem;font-size:.85rem;color:var(--muted,#6b7280)}

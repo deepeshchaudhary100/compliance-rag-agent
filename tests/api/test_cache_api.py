@@ -354,3 +354,44 @@ def test_disabled_step_buttons_say_why(env, tmp_path):
     )
     page = _page(app)
     assert "title='Nothing to do: this step is complete.'" in _button(page, "/admin/reindex")
+
+
+def _events(resp):
+    import json as _json
+
+    out = []
+    for block in resp.text.split("\n\n"):
+        for line in block.splitlines():
+            if line.startswith("data: "):
+                out.append(_json.loads(line[6:]))
+    return out
+
+
+def test_streaming_chat_sends_progress_steps_then_the_answer(env):
+    c, agent, *_ = env
+
+    def run(question, snapshot=None, on_event=None, **kw):
+        on_event({"type": "step", "text": "Searching the standards: “SC-7”"})
+        return AgentAnswer(text="answer", citations=[], findings=[], fixes=[], trace=[])
+
+    agent.run = run
+    r = c.post("/api/chat/stream", json={"question": "What is SC-7?"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    events = _events(r)
+    assert events[0] == {"type": "step", "text": "Searching the standards: “SC-7”"}
+    assert events[-1]["type"] == "answer" and events[-1]["text"] == "answer"
+    assert events[-1]["remaining"] == 0  # the daily limit is counted as in /api/chat
+
+
+def test_streaming_chat_reports_errors_as_events(env):
+    c, agent, *_ = env
+    c.post("/api/chat", json={"question": "first"})  # uses the daily limit of 1
+    events = _events(c.post("/api/chat/stream", json={"question": "second"}))
+    assert events[-1]["type"] == "error" and events[-1]["status"] == 429
+
+
+def test_streaming_chat_answers_a_cached_question_at_once(env):
+    c, agent, *_ = env
+    c.post("/api/chat", json={"question": "What is SC-7?"})
+    events = _events(c.post("/api/chat/stream", json={"question": "What is SC-7?"}))
+    assert events[-1]["type"] == "answer" and events[-1]["cached"] is True

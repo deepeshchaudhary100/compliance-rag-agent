@@ -333,14 +333,12 @@ $("#chat-form").addEventListener("submit", async (event) => {
   const button = $("#ask-btn");
   button.disabled = true;
   button.textContent = "Thinking…";
+  const status = el("span", { class: "typing-status" });
+  typing.append(status);
   try {
-    const resp = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+    const data = await streamChat(body, (text) => {
+      status.textContent = text + "…";
     });
-    if (!resp.ok) throw new Error(await errorText(resp));
-    const data = await resp.json();
     renderAnswer(data);
     if (data.remaining !== null && data.remaining !== undefined) setQuota(data.remaining);
     if (data.findings.length) renderFindings({ ...data, project_id: "" });
@@ -625,3 +623,35 @@ async function load() {
 
 load();
 renderExamples();
+
+// POST /api/chat/stream and read its server-sent events: "step" events update the
+// typing indicator, the last event is the answer or an error.
+async function streamChat(body, onStep) {
+  const resp = await fetch("/api/chat/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok || !resp.body) throw new Error(await errorText(resp));
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      for (const line of block.split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        const event = JSON.parse(line.slice(6));
+        if (event.type === "step") onStep(event.text);
+        else if (event.type === "answer") return event;
+        else if (event.type === "error") throw new Error(event.detail || "Request failed");
+      }
+    }
+  }
+  throw new Error("The connection closed before the answer arrived. Please try again.");
+}

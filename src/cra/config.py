@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     failover_cooldown_s: float = 60.0
     # A chat request answers within this many seconds (the load balancer cuts at 60).
     chat_timeout_s: float = 45.0
+    # The streaming chat keeps the connection alive, so a slow model may take longer.
+    chat_stream_timeout_s: float = 150.0
     # Ordered model chain, best first: comma-separated provider:model, provider being
     # gemini, groq or openai_compat (groq = the OpenAI-compatible endpoint above). When set
     # it replaces CHAT_MODEL / the fallback settings for the app; entries whose provider has
