@@ -25,3 +25,10 @@ def needs_rebuild(sources_yaml: Path, raw_dir: Path, stamp_file: Path) -> bool:
     except (OSError, ValueError):
         return True
     return old != inputs_stamp(sources_yaml, raw_dir)
+
+
+def should_rebuild(sources_yaml: Path, raw_dir: Path, stamp_file: Path) -> bool:
+    """Rebuild only when the inputs differ from the last complete build. A partial or
+    failed build removes the stamp, so it is retried; a reindex request on an index that
+    already matches its inputs is redundant (and a rebuild would restart the eval)."""
+    return needs_rebuild(sources_yaml, raw_dir, stamp_file)
