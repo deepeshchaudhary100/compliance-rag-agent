@@ -46,8 +46,8 @@
         <h2>Findings <span id="findings-count" class="count"></span></h2>
         <span id="snapshot-label" class="pill muted">No snapshot</span>
         <button id="demo-btn" type="button">Run demo audit</button>
-        <label id="upload-btn" class="button secondary" for="file-input">Upload snapshot JSON</label>
-        <input id="file-input" type="file" accept="application/json,.json" hidden>
+        <label id="upload-btn" class="button secondary" for="file-input" title="This app's snapshot JSON, terraform show -json output, or a gcloud asset export (JSON or NDJSON)">Upload snapshot</label>
+        <input id="file-input" type="file" accept="application/json,.json,.jsonl,.ndjson" hidden>
       </div>
       <p id="findings-empty" class="empty">Run the demo audit to see misconfigurations, mapped controls and draft fixes. Anyone can run it.</p>
       <table id="findings-table" hidden>

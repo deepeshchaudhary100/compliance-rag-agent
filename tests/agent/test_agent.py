@@ -7,6 +7,7 @@ from cra.llm.base import LLMResponse, ToolCall
 from cra.llm.fakes import FakeLLM
 from cra.retrieval.hybrid import HybridRetriever
 
+DEMO_FINDINGS = 22  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
 DEMO = load_snapshot(Path("samples/gcp_snapshot_demo.json"))
 SC7 = "nist-800-53r5:SC-7:0"
 
@@ -64,10 +65,10 @@ def test_audit_findings_always_listed(store):
     ]
     agent, _ = _agent(store, script)
     answer = agent.run("Audit this project", snapshot=DEMO)
-    assert len(answer.findings) == 5
+    assert len(answer.findings) == DEMO_FINDINGS
     for rule_id in RULES:
         assert rule_id in answer.text
-    assert len(answer.fixes) == 5
+    assert len(answer.fixes) == DEMO_FINDINGS
 
 
 def test_injection_text_reaches_model_only_as_tool_data(store):

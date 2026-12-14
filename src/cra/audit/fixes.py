@@ -223,7 +223,240 @@ def _old_key_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
     )
 
 
+def _block(header: str, pairs: list[tuple[str, str]], nested: dict | None = None) -> list[str]:
+    """A resource block; nested: {block name: pairs} rendered inside it."""
+    lines = [f"{header} {{", *_attrs(pairs)]
+    for name, inner in (nested or {}).items():
+        lines += ["", f"  {name} {{", *_attrs(inner, indent=4), "  }"]
+    return [*lines, "}"]
+
+
+def _simple(finding: Finding, lines: list[str], explanation: str) -> FixProposal:
+    return FixProposal(
+        rule_id=finding.rule_id,
+        resource=finding.resource,
+        terraform="\n".join(lines) + "\n",
+        explanation=explanation,
+    )
+
+
+def _iam_remove_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    role = finding.detail.split(" ", 1)[0]
+    label = _ident(f"{finding.resource.split(':', 1)[-1].split('@', 1)[0]}_scoped")
+    lines = [
+        f"# Remove the project-level {role} binding for this member, then grant",
+        "# a narrower role on only the resources it needs, for example:",
+        *_block(
+            f'resource "google_service_account_iam_member" "{label}"',
+            [
+                ("service_account_id", "var.target_service_account_id"),
+                ("role", _q("roles/iam.serviceAccountUser")),
+                ("member", _q(finding.resource)),
+            ],
+        ),
+    ]
+    if finding.rule_id == "GCP-IAM-003":
+        lines = [
+            f"# Remove {role} from this service account and grant predefined, non-admin roles.",
+            *_block(
+                f'resource "google_project_iam_member" "{label}"',
+                [
+                    ("for_each", "toset(var.required_roles) # e.g. roles/run.developer"),
+                    ("project", "var.project_id"),
+                    ("role", "each.value"),
+                    ("member", _q(finding.resource)),
+                ],
+            ),
+        ]
+    return _simple(
+        finding,
+        lines,
+        f"Replace the project-wide {role} grant on {finding.resource} with the narrowest role "
+        "on only the resources it needs.",
+    )
+
+
+def _bucket_uniform_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    lines = _block(
+        f'resource "google_storage_bucket" "{_ident(finding.resource)}"',
+        [
+            ("name", _q(finding.resource)),
+            ("location", "var.location"),
+            ("uniform_bucket_level_access", "true"),
+        ],
+    )
+    return _simple(
+        finding,
+        lines,
+        "Turn on uniform bucket-level access so only IAM controls access; move any object ACL "
+        "grants to IAM bindings first.",
+    )
+
+
+def _network_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    if finding.rule_id == "GCP-NET-001":
+        lines = [
+            "# Move workloads to a custom-mode network, then delete the default network.",
+            *_block(
+                'resource "google_compute_network" "custom"',
+                [("name", '"prod-vpc"'), ("auto_create_subnetworks", "false")],
+            ),
+        ]
+        return _simple(
+            finding,
+            lines,
+            "Create a custom-mode VPC with only the subnets and firewall rules you need, move "
+            "workloads to it, and delete the default network and its permissive rules.",
+        )
+    sub = next((x for x in snapshot.subnetworks if x.name == finding.resource), None)
+    lines = _block(
+        f'resource "google_compute_subnetwork" "{_ident(finding.resource)}"',
+        [
+            ("name", _q(finding.resource)),
+            ("network", _q(sub.network) if sub and sub.network else "var.network"),
+            ("region", "var.region"),
+            ("ip_cidr_range", "var.ip_cidr_range"),
+        ],
+        {
+            "log_config": [
+                ("aggregation_interval", '"INTERVAL_5_SEC"'),
+                ("flow_sampling", "0.5"),
+                ("metadata", '"INCLUDE_ALL_METADATA"'),
+            ]
+        },
+    )
+    return _simple(finding, lines, "Enable VPC flow logs on the subnet for network forensics.")
+
+
+_VM_TEXT = {
+    "GCP-VM-001": "Attach a dedicated, least-privilege service account instead of the default one.",
+    "GCP-VM-002": "Use a dedicated service account; with IAM roles scoped down, the "
+    "cloud-platform scope no longer grants broad access.",
+    "GCP-VM-003": "Turn off interactive serial port access.",
+    "GCP-VM-004": "Turn off IP forwarding unless the VM is a router or NAT appliance.",
+    "GCP-VM-005": "Turn on Shielded VM secure boot, vTPM and integrity monitoring.",
+    "GCP-VM-006": "Remove the external IP; reach the VM through IAP and use Cloud NAT for egress.",
+}
+
+
+def _vm_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    pairs = [
+        ("name", _q(finding.resource)),
+        ("machine_type", "var.machine_type"),
+        ("zone", "var.zone"),
+    ]
+    nested: dict[str, list[tuple[str, str]]] = {}
+    match finding.rule_id:
+        case "GCP-VM-001" | "GCP-VM-002":
+            nested["service_account"] = [
+                ("email", "google_service_account.vm.email"),
+                ("scopes", '["cloud-platform"] # access is limited by the account\'s IAM roles'),
+            ]
+        case "GCP-VM-003":
+            pairs.append(("metadata", '{ "serial-port-enable" = "false" }'))
+        case "GCP-VM-004":
+            pairs.append(("can_ip_forward", "false"))
+        case "GCP-VM-005":
+            nested["shielded_instance_config"] = [
+                ("enable_secure_boot", "true"),
+                ("enable_vtpm", "true"),
+                ("enable_integrity_monitoring", "true"),
+            ]
+        case "GCP-VM-006":
+            nested["network_interface"] = [
+                ("subnetwork", "var.subnetwork # no access_config block: no external IP"),
+            ]
+    lines = [
+        "# Only the changed settings are shown; keep the instance's other arguments.",
+        *_block(f'resource "google_compute_instance" "{_ident(finding.resource)}"', pairs, nested),
+    ]
+    return _simple(finding, lines, _VM_TEXT[finding.rule_id])
+
+
+_SQL_TEXT = {
+    "GCP-SQL-001": "Require SSL/TLS for every connection.",
+    "GCP-SQL-002": "Remove 0.0.0.0/0 from authorized networks; connect through the Cloud SQL "
+    "Auth Proxy or private IP.",
+    "GCP-SQL-003": "Use private IP only and connect through the Cloud SQL Auth Proxy.",
+    "GCP-SQL-004": "Turn on automated backups and point-in-time recovery.",
+}
+
+
+def _sql_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    settings = {
+        "GCP-SQL-001": ("ip_configuration", [("ssl_mode", '"ENCRYPTED_ONLY"')]),
+        "GCP-SQL-002": (
+            "ip_configuration",
+            [("ipv4_enabled", "false"), ("private_network", "var.network")],
+        ),
+        "GCP-SQL-003": (
+            "ip_configuration",
+            [("ipv4_enabled", "false"), ("private_network", "var.network")],
+        ),
+        "GCP-SQL-004": (
+            "backup_configuration",
+            [("enabled", "true"), ("point_in_time_recovery_enabled", "true")],
+        ),
+    }[finding.rule_id]
+    name, inner = settings
+    lines = [
+        "# Only the changed settings are shown; keep the instance's other arguments.",
+        f'resource "google_sql_database_instance" "{_ident(finding.resource)}" {{',
+        *_attrs([("name", _q(finding.resource)), ("database_version", "var.database_version")]),
+        "",
+        "  settings {",
+        *_attrs([("tier", "var.tier")], indent=4),
+        "",
+        f"    {name} {{",
+        *_attrs(inner, indent=6),
+        "    }",
+        "  }",
+        "}",
+    ]
+    return _simple(finding, lines, _SQL_TEXT[finding.rule_id])
+
+
+def _dataset_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    lines = [
+        "# Remove the allUsers / allAuthenticatedUsers access entries, then grant named groups:",
+        *_block(
+            f'resource "google_bigquery_dataset_iam_member" "{_ident(finding.resource)}_readers"',
+            [
+                ("dataset_id", _q(finding.resource)),
+                ("role", '"roles/bigquery.dataViewer"'),
+                ("member", '"group:data-readers@example.com"'),
+            ],
+        ),
+    ]
+    return _simple(finding, lines, "Remove public access from the dataset; grant named groups.")
+
+
+def _key_inventory_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    fix = _old_key_fix(finding, snapshot)
+    return fix.model_copy(
+        update={
+            "explanation": f"Replace the user-managed keys of {finding.resource} with an attached "
+            "service account or Workload Identity Federation, then block new keys."
+        }
+    )
+
+
+_FIXERS = {
+    "GCP-GCS-002": _bucket_uniform_fix,
+    "GCP-IAM-003": _iam_remove_fix,
+    "GCP-IAM-004": _iam_remove_fix,
+    "GCP-IAM-005": _key_inventory_fix,
+    "GCP-NET-001": _network_fix,
+    "GCP-NET-002": _network_fix,
+    "GCP-BQ-001": _dataset_fix,
+    **{f"GCP-VM-00{i}": _vm_fix for i in range(1, 7)},
+    **{f"GCP-SQL-00{i}": _sql_fix for i in range(1, 5)},
+}
+
+
 def propose_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    if finding.rule_id in _FIXERS:
+        return _FIXERS[finding.rule_id](finding, snapshot)
     match finding.rule_id:
         case "GCP-FW-001":
             return _firewall_fix(finding, snapshot, 22)
