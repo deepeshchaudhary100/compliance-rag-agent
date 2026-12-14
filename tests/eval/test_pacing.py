@@ -253,3 +253,40 @@ def test_judge_chain_can_end_on_another_provider():
     first, last = judge.members[0], judge.members[-1]
     assert isinstance(first, GeminiChat) and first.model == "gemini-3.1-flash-lite"
     assert isinstance(last, OpenAICompatChat) and last.model == "openai/gpt-oss-120b"
+
+
+class TwoModelAgent(OneAnswerAgent):
+    """Answers alternate between two models (the chain fell back on every other question)."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, question):
+        self.calls += 1
+        answer = super().run(question)
+        model = "gemini:a" if self.calls % 2 else "groq:b"
+        answer.trace = [{"type": "llm", "model": "router"}, {"type": "llm", "model": model}]
+        return answer
+
+
+def test_scores_are_split_by_the_model_that_wrote_the_answer(tmp_path):
+    from cra.eval.run import NUMERIC, answers_by_model_table
+
+    golden = [
+        {
+            "question": f"q{i}",
+            "answerable": True,
+            "expected_source": "s",
+            "expected_controls": ["AC-6"],
+        }
+        for i in range(3)
+    ]
+    out = tmp_path / "answers.jsonl"
+    eval_answers(TwoModelAgent(), OkJudge(), golden, mode="m", answers_out=out)
+    by_model = NUMERIC["answers_by_model"]["m"]
+    assert by_model["gemini:a"]["n"] == 2 and by_model["groq:b"]["n"] == 1
+    assert by_model["gemini:a"]["faithfulness"] == 1.0
+    assert by_model["groq:b"]["citation_accuracy"] == 1.0
+    assert '"model": "gemini:a"' in out.read_text()  # kept for a later re-judge
+    table = answers_by_model_table("m")
+    assert "| gemini:a | 2 |" in table and "| groq:b | 1 |" in table
