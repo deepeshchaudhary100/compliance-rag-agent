@@ -42,13 +42,8 @@ function inline(parent, text, refs) {
         const a = el("a", { class: "ref", href: "#", title: t.slice(1, -1) }, String(n));
         a.addEventListener("click", (e) => {
           e.preventDefault();
-          const card = a.closest(".answer")?.querySelector(`.cite[data-n="${n}"]`);
-          if (card) {
-            card.open = true;
-            card.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            card.classList.add("flash");
-            setTimeout(() => card.classList.remove("flash"), 1200);
-          }
+          const row = a.closest(".answer")?.querySelector(`.cite-row[data-n="${n}"]`);
+          if (row) row.click();
         });
         parent.append(a);
       }
@@ -183,20 +178,15 @@ function answerNode(data) {
     node.append(el("div", { class: "cites-title" }, `Sources (${data.citations.length})`));
     const list = el("div", { class: "cites" });
     data.citations.forEach((c, i) => {
-      const d = el("details", { class: "cite", "data-n": String(i + 1) });
-      const s = el("summary");
-      s.append(el("span", { class: "cite-n" }, String(i + 1)));
-      s.append(el("span", { class: "cite-src" }, sourceName(c.source_id)));
-      if (c.control_id) s.append(el("span", { class: "cite-ctl" }, c.control_id));
-      d.append(s);
-      d.append(quoteNode(c.quote, c.highlight));
-      const cw = c.source_id.startsWith("nist-800-53") && data.crosswalk?.[c.control_id];
-      if (cw) {
-        const node = crosswalkNode(cw);
-        if (node) d.append(node);
-      }
-      if (c.url) d.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source ↗"));
-      list.append(d);
+      const row = el("button", { class: "cite-row", type: "button", "data-n": String(i + 1) });
+      row.append(el("span", { class: "cite-n" }, String(i + 1)));
+      row.append(el("span", { class: "cite-src" }, sourceName(c.source_id)));
+      if (c.control_id) row.append(el("span", { class: "cite-ctl" }, c.control_id));
+      row.append(el("span", { class: "cite-go", "aria-hidden": "true" }, "›"));
+      row.addEventListener("click", () =>
+        openInspector(`Source [${i + 1}]`, citationNodes(c, data.crosswalk)),
+      );
+      list.append(row);
     });
     node.append(list);
   }
@@ -214,62 +204,126 @@ function renderAnswer(data) {
   if (examples) examples.remove();
   $("#messages").append(node);
   node.scrollIntoView({ behavior: "smooth", block: "end" });
+  return node;
 }
 
-// "Also maps to" line from NIST's published crosswalks (CSF 2.0, ISO/IEC 27001:2022).
+// "Maps to" pills from NIST's published crosswalks (CSF 2.0, ISO/IEC 27001:2022).
 function crosswalkNode(entry) {
-  const parts = [];
-  if (entry.csf.length) parts.push(`CSF 2.0 ${entry.csf.join(", ")}`);
-  if (entry.iso.length) parts.push(`ISO 27001:2022 ${entry.iso.join(", ")}`);
-  if (!parts.length) return null;
-  const via = entry.via ? ` (via ${entry.via})` : "";
-  return el(
-    "div",
-    { class: "crosswalk", title: "From NIST's published mappings for SP 800-53 Rev. 5" },
-    `${entry.control}${via} maps to: ${parts.join(" · ")}`,
-  );
+  const pills = [
+    ...entry.csf.map((id) => `CSF 2.0 ${id}`),
+    ...entry.iso.map((id) => `ISO 27001:2022 ${id}`),
+  ];
+  if (!pills.length) return null;
+  const node = el("div", {
+    class: "crosswalk",
+    title: "From NIST's published mappings for SP 800-53 Rev. 5",
+  });
+  node.append(el("span", {}, `${entry.control}${entry.via ? ` (via ${entry.via})` : ""} maps to`));
+  for (const p of pills) node.append(el("span", { class: "xw-pill" }, p));
+  return node;
+}
+
+// --- inspector drawer: one citation or one finding, with its details ------------
+let inspectorReturn = null;
+
+function openInspector(title, nodes) {
+  const drawer = $("#inspector");
+  inspectorReturn = document.activeElement;
+  $("#inspector-title").textContent = title;
+  $("#inspector-body").replaceChildren(...nodes.filter(Boolean));
+  drawer.hidden = false;
+  requestAnimationFrame(() => drawer.classList.add("open"));
+  $("#inspector-close").focus();
+}
+
+function closeInspector() {
+  const drawer = $("#inspector");
+  if (drawer.hidden) return;
+  drawer.classList.remove("open");
+  drawer.hidden = true;
+  if (inspectorReturn && document.contains(inspectorReturn)) inspectorReturn.focus();
+}
+
+$("#inspector-close").addEventListener("click", closeInspector);
+
+function citationNodes(c, crosswalk) {
+  const meta = [sourceName(c.source_id), c.control_id].filter(Boolean).join(" · ");
+  const cw = c.source_id.startsWith("nist-800-53") && crosswalk?.[c.control_id];
+  const nodes = [el("div", { class: "meta-line" }, meta), quoteNode(c.quote, c.highlight)];
+  if (c.highlight) nodes.push(el("div", { class: "meta-line" }, "Marked: the sentence that supports the answer."));
+  if (cw) nodes.push(crosswalkNode(cw));
+  if (c.url) nodes.push(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source ↗"));
+  return nodes;
+}
+
+function findingNodes(f, fix, crosswalk) {
+  const nodes = [
+    el("div", { class: `meta-line sev ${f.severity}` }, `${f.severity} severity · ${f.rule_id}`),
+    el("div", {}, f.detail),
+    el("h3", {}, "Controls"),
+    el("div", { class: "meta-line" }, f.control_ids.join(", ")),
+  ];
+  for (const id of f.control_ids) {
+    const node = crosswalk?.[id] && crosswalkNode(crosswalk[id]);
+    if (node) nodes.push(node);
+  }
+  if (fix) {
+    const head = el("div", { class: "fix-head" });
+    head.append(el("h3", {}, "Draft Terraform fix"));
+    const copy = el("button", { class: "secondary", type: "button" }, "Copy HCL");
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(fix.terraform);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Copy failed";
+      }
+      setTimeout(() => (copy.textContent = "Copy HCL"), 1500);
+    });
+    head.append(copy);
+    nodes.push(head, el("p", {}, fix.explanation), el("pre", {}, fix.terraform));
+    nodes.push(el("div", { class: "meta-line" }, "A draft for review: nothing is applied."));
+  }
+  return nodes;
 }
 
 function renderFindings(data) {
   const tbody = $("#findings-table tbody");
   tbody.replaceChildren();
   const fixes = new Map(data.fixes.map((f) => [`${f.rule_id}|${f.resource}`, f]));
+  const counts = { high: 0, medium: 0, low: 0 };
   for (const f of data.findings) {
-    const row = el("tr");
+    counts[f.severity] = (counts[f.severity] || 0) + 1;
+    const fix = fixes.get(`${f.rule_id}|${f.resource}`);
+    const row = el("tr", { class: "finding-row", tabindex: "0", "aria-label": `${f.rule_id} on ${f.resource}: open details` });
     row.append(el("td", { class: `sev ${f.severity}` }, f.severity));
     row.append(el("td", {}, f.rule_id));
     const res = el("td");
     res.append(el("div", {}, f.resource));
     res.append(el("div", { class: "meta" }, f.detail));
     row.append(res);
-    const ctl = el("td", {}, f.control_ids.join(", "));
-    for (const id of f.control_ids) {
-      const node = data.crosswalk?.[id] && crosswalkNode(data.crosswalk[id]);
-      if (node) ctl.append(node);
-    }
-    row.append(ctl);
+    row.append(el("td", {}, f.control_ids.join(", ")));
+    const open = () => openInspector(`${f.rule_id} · ${f.resource}`, findingNodes(f, fix, data.crosswalk));
+    row.addEventListener("click", open);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
     tbody.append(row);
-
-    const fix = fixes.get(`${f.rule_id}|${f.resource}`);
-    if (fix) {
-      const fixRow = el("tr", { class: "fix-row" });
-      const cell = el("td", { colspan: "4" });
-      const d = el("details");
-      d.append(el("summary", {}, "Draft Terraform fix"));
-      d.append(el("p", {}, fix.explanation));
-      const copy = el("button", { class: "copy secondary", type: "button" }, "Copy");
-      copy.addEventListener("click", () => navigator.clipboard.writeText(fix.terraform));
-      d.append(copy);
-      d.append(el("pre", {}, fix.terraform));
-      cell.append(d);
-      fixRow.append(cell);
-      tbody.append(fixRow);
-    }
   }
+  const summary = $("#sev-summary");
+  summary.replaceChildren(
+    ...["high", "medium", "low"]
+      .filter((s) => counts[s])
+      .map((s) => el("span", { class: `pill ${s}` }, `${counts[s]} ${s}`)),
+  );
+  summary.hidden = data.findings.length === 0;
   $("#findings-count").textContent = `(${data.findings.length})`;
   $("#findings-table").hidden = data.findings.length === 0;
   $("#findings-empty").textContent = data.findings.length
-    ? ""
+    ? "Click a finding for its controls, NIST crosswalks and draft fix."
     : `No misconfigurations found in ${data.project_id}.`;
 }
 
@@ -316,9 +370,11 @@ $("#upload-btn").addEventListener("click", (event) => {
   }
 });
 
-$("#file-input").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
+async function uploadSnapshot(file) {
+  if (!state.canChat) {
+    addMessage("error", "Sign in and get approved to audit your own snapshot. The demo audit is open to everyone.");
+    return;
+  }
   const fd = new FormData();
   fd.append("file", file);
   try {
@@ -328,10 +384,100 @@ $("#file-input").addEventListener("change", async (event) => {
     setSnapshotLabel(`Uploaded: ${file.name}`);
   } catch (e) {
     addMessage("error", e.message);
-  } finally {
-    event.target.value = "";
+  }
+}
+
+$("#file-input").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (file) await uploadSnapshot(file);
+  event.target.value = "";
+});
+
+// Drop a snapshot or export on the Findings panel.
+{
+  const panel = $(".panel.findings");
+  let depth = 0;
+  panel.addEventListener("dragenter", (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+    e.preventDefault();
+    depth += 1;
+    panel.classList.add("dropping");
+  });
+  panel.addEventListener("dragover", (e) => {
+    if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault();
+  });
+  panel.addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) panel.classList.remove("dropping");
+  });
+  panel.addEventListener("drop", (e) => {
+    e.preventDefault();
+    depth = 0;
+    panel.classList.remove("dropping");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) uploadSnapshot(file);
+  });
+}
+
+// --- theme, shortcuts and the evaluated badge ------------------------------------
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("#theme-btn").textContent = theme === "dark" ? "Light" : "Dark";
+}
+
+{
+  let saved = null;
+  try {
+    saved = localStorage.getItem("theme");
+  } catch {
+    // storage blocked: follow the OS
+  }
+  const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  applyTheme(saved || (dark ? "dark" : "light"));
+  $("#theme-btn").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try {
+      localStorage.setItem("theme", next);
+    } catch {
+      // not remembered; fine
+    }
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    $("#question").focus();
+  } else if (e.key === "Escape") {
+    closeInspector();
   }
 });
+
+(async () => {
+  try {
+    const resp = await fetch("/api/quality");
+    if (!resp.ok) return;
+    const q = await resp.json();
+    const pct = (v) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "n/a");
+    const box = $("#quality");
+    box.replaceChildren(document.createTextNode("Evaluated on a golden set: "));
+    const parts = [
+      ["recall@5", pct(q.recall_at_5)],
+      ["faithfulness", pct(q.faithfulness)],
+      ["refuses unknowns", pct(q.refuses_unanswerable)],
+      ["injection tests", `${q.injection_passed}/${q.injection_total}`],
+    ];
+    parts.forEach(([label, value], i) => {
+      if (i) box.append(document.createTextNode(" · "));
+      box.append(document.createTextNode(`${label} `), el("strong", {}, value));
+    });
+    if (q.run) box.title = `Last evaluation run: ${q.run}`;
+    box.hidden = false;
+  } catch {
+    // the badge is optional
+  }
+})();
 
 document.querySelectorAll(".chip").forEach((chip) =>
   chip.addEventListener("click", () => {
@@ -376,11 +522,15 @@ $("#chat-form").addEventListener("submit", async (event) => {
   button.textContent = "Thinking…";
   const status = el("span", { class: "typing-status" });
   typing.append(status);
+  const started = performance.now();
+  const steps = [];
   try {
     const data = await streamChat(body, (text) => {
       status.textContent = text + "…";
+      steps.push({ text, at: performance.now() - started });
     });
-    renderAnswer(data);
+    const node = renderAnswer(data);
+    if (steps.length) node.append(traceNode(steps, performance.now() - started));
     if (data.remaining !== null && data.remaining !== undefined) setQuota(data.remaining);
     if (data.findings.length) renderFindings({ ...data, project_id: "" });
   } catch (e) {
@@ -664,6 +814,20 @@ async function load() {
 
 load();
 renderExamples();
+
+// The agent's real steps for one answer, collapsed under it ("4 steps · 6.2 s").
+function traceNode(steps, totalMs) {
+  const d = el("details", { class: "trace" });
+  d.append(el("summary", {}, `${steps.length} steps · ${(totalMs / 1000).toFixed(1)} s`));
+  const ol = el("ol");
+  for (const s of steps) {
+    const li = el("li", {}, s.text);
+    li.append(el("span", { class: "t" }, `${(s.at / 1000).toFixed(1)} s`));
+    ol.append(li);
+  }
+  d.append(ol);
+  return d;
+}
 
 // POST /api/chat/stream and read its server-sent events: "step" events update the
 // typing indicator, the last event is the answer or an error.

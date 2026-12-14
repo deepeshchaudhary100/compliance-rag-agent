@@ -210,3 +210,30 @@ def test_chat_crosswalk_covers_cited_nist_controls_only(tmp_path):
     assert body["crosswalk"] == {
         "AC-6": {"control": "AC-6", "csf": ["PR.AA-05"], "iso": [], "via": None}
     }
+
+
+def test_quality_reports_the_committed_eval_until_the_vm_has_its_own(tmp_path):
+    c = _client(ready=False, data_dir=tmp_path)
+    body = c.get("/api/quality").json()
+    assert 0 < body["recall_at_5"] <= 1 and body["injection_total"] >= 1
+    (tmp_path / "eval").mkdir()
+    newer = json.loads(Path("eval/results.json").read_text())
+    newer["retrieval"]["hybrid_rerank"]["recall_at_5"] = 0.91
+    newer["run"] = "2026-12-20T00:00:00Z"
+    (tmp_path / "eval" / "results.json").write_text(json.dumps(newer))
+    assert c.get("/api/quality").json()["recall_at_5"] == 0.91
+    newer["dense_fallbacks"] = 3  # not a valid baseline: ignored
+    (tmp_path / "eval" / "results.json").write_text(json.dumps(newer))
+    assert c.get("/api/quality").json()["recall_at_5"] != 0.91
+
+
+def test_examples_carry_crosswalks_for_their_cited_nist_controls(tmp_path):
+    cite = {"chunk_id": "nist-800-53r5:AC-6:0", "source_id": "nist-800-53r5", "control_id": "AC-6"}
+    (tmp_path / "examples.json").write_text(
+        json.dumps([{"question": "q", "text": "t", "citations": [cite]}])
+    )
+    (tmp_path / "crosswalk.json").write_text(
+        '{"controls": {"AC-6": {"csf": ["PR.AA-05"], "iso": []}}}'
+    )
+    ex = _client(ready=False, data_dir=tmp_path).get("/api/examples").json()
+    assert ex[0]["crosswalk"]["AC-6"]["csf"] == ["PR.AA-05"]
