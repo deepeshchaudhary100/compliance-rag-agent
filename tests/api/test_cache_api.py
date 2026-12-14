@@ -57,6 +57,7 @@ def env(tmp_path):
         model_chain="gemini:m1,gemini:gemma",
         batch_model_chain="gemini:strong,gemini:m1,gemini:gemma",
         eval_reserve_model="gemini:gemma",
+        chat_timeout_s=1.0,
     )
     access = AccessStore(tmp_path / "app.db", owner_email=OWNER, default_limit=1)
     oauth, agent, store = FakeOAuth(), CountingAgent(), Store()
@@ -321,3 +322,23 @@ def test_running_eval_shows_questions_scored_and_cannot_be_started_twice(env, tm
     page = _page(app)
     assert "3 of " in page and "questions scored" in page
     assert "disabled" in _button(page, "/admin/eval")
+
+
+def test_a_model_that_hangs_gets_a_clear_busy_answer_before_the_load_balancer_cuts_it(env):
+    # Gemma answered 503, 503, then 504 after ~66 s; the load balancer cuts at 60 s, so the
+    # user saw a bare "Request failed (504)". The API now answers within its own deadline.
+    import time
+
+    c, agent, *_ = env
+
+    def slow(question, snapshot=None, **kw):
+        time.sleep(3)
+        raise AssertionError("too late")
+
+    agent.run = slow
+    started = time.monotonic()
+    r = c.post("/api/chat", json={"question": "What is SC-7?"})
+    assert time.monotonic() - started < 2.5
+    assert r.status_code == 503 and "busy" in r.json()["detail"]
+    # A question the model never answered does not use the daily limit.
+    assert c.get("/api/me").json()["user"]["remaining"] == 1

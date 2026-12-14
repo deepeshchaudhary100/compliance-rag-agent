@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # Sit-out after an error with no provider reset time (503/504 spikes clear in about a
     # minute). Quota limits use the provider's own reset time instead.
     failover_cooldown_s: float = 60.0
+    # A chat request answers within this many seconds (the load balancer cuts at 60).
+    chat_timeout_s: float = 45.0
     # Ordered model chain, best first: comma-separated provider:model, provider being
     # gemini, groq or openai_compat (groq = the OpenAI-compatible endpoint above). When set
     # it replaces CHAT_MODEL / the fallback settings for the app; entries whose provider has
