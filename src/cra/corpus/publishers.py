@@ -14,6 +14,9 @@ class Crawl(BaseModel):
     follow: str = r"^$"
     documents: str
     depth: int = Field(default=1, ge=0, le=3)
+    # Seeds that match `documents` are documents themselves (approved publishers: the
+    # exact documents trusted sites linked to).
+    include_seeds: bool = False
 
 
 class Watch(BaseModel):
@@ -33,6 +36,12 @@ class Publisher(BaseModel):
     max_new_per_run: int = Field(default=3, ge=0, le=20)
 
 
-def load_publishers(path: Path) -> list[Publisher]:
+def load_publishers(path: Path, extra: Path | None = None) -> list[Publisher]:
+    """publishers.yaml, plus those the owner approved (extra: data/publishers-approved.yaml)."""
     data = yaml.safe_load(Path(path).read_text()) or {}
-    return [Publisher(**p) for p in data.get("publishers", [])]
+    out = [Publisher(**p) for p in data.get("publishers", [])]
+    if extra is not None and Path(extra).exists():
+        ids = {p.id for p in out}
+        more = (yaml.safe_load(Path(extra).read_text()) or {}).get("publishers", [])
+        out += [Publisher(**p) for p in more if p.get("id") not in ids]
+    return out
