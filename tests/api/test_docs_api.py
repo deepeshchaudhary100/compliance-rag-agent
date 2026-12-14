@@ -122,3 +122,19 @@ def test_chat_passes_only_the_callers_documents(env):
     assert [h.chunk.text for h in agent.docs.search("audit logs retained", 3)]
     assert b.post("/api/chat", json={"question": "log retention?"}).status_code == 200
     assert agent.docs is None  # no documents: nothing extra to search
+
+
+def test_signed_in_owner_whose_browser_also_sends_admin_basic_auth_sees_their_docs(env):
+    # After opening /admin/usage the browser sends the Basic credentials on every request
+    # to the site; /api/docs then answered 403 (an admin caller has no user) for the
+    # signed-in owner.
+    client_for, *_ = env
+    c = client_for(OWNER, "owner-sub")
+    r = c.get("/api/docs", headers=ADMIN)
+    assert r.status_code == 200, r.text
+    assert (
+        c.post(
+            "/api/docs", headers=ADMIN, files={"file": ("p.md", POLICY, "text/markdown")}
+        ).status_code
+        == 200
+    )
