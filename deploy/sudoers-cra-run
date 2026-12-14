@@ -1,0 +1,2 @@
+# OCI Run Command (Oracle Cloud Agent runs as "ocarun"): only these fixed subcommands.
+ocarun ALL=(root) NOPASSWD: /usr/local/bin/cra-run status, /usr/local/bin/cra-run logs, /usr/local/bin/cra-run app-logs, /usr/local/bin/cra-run start-eval, /usr/local/bin/cra-run start-reindex

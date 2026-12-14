@@ -133,5 +133,8 @@ resource "oci_identity_policy" "vm_runtime" {
     "Allow dynamic-group ${var.dynamic_group} to manage leaf-certificate-family in compartment id ${local.c} where target.leaf-certificate.name = 'cra-tls'",
     # cra-a1-retry: email the owner (through cra-alerts) when the A1 VM launches.
     "Allow dynamic-group ${var.dynamic_group} to use ons-topics in compartment id ${local.c}",
+    # OCI Run Command: the VM's agent may fetch and answer commands sent to this VM only.
+    # What a command can do as root is limited by /etc/sudoers.d/cra-run (fixed checks).
+    "Allow dynamic-group ${var.dynamic_group} to use instance-agent-command-execution-family in compartment id ${local.c} where request.instance.id = target.instance.id",
   ]
 }
