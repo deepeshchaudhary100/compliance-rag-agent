@@ -206,3 +206,16 @@ def test_progress_events_name_each_step(store):
     assert texts[0] == "Thinking"
     assert "Searching the standards: “SC-7 boundary protection”" in texts
     assert texts[-1] == "Writing the answer"
+
+
+def test_citation_marks_the_sentence_that_supports_the_answer(store):
+    agent, _ = _agent(
+        store,
+        [
+            _search("SC-7 boundary protection"),
+            LLMResponse(f"Control inbound internet traffic [{SC7}]."),
+        ],
+    )
+    cite = agent.run("How is the boundary protected?").citations[0]
+    assert cite.highlight and cite.highlight in cite.quote
+    assert "inbound internet traffic" in cite.highlight

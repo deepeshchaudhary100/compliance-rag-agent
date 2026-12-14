@@ -154,6 +154,20 @@ function sourceName(id) {
   );
 }
 
+// The cited passage, with the sentence that supports the answer marked (text nodes only).
+function quoteNode(quote, highlight) {
+  const q = el("blockquote");
+  const at = highlight ? quote.indexOf(highlight) : -1;
+  if (at < 0) {
+    q.textContent = quote;
+    return q;
+  }
+  q.append(document.createTextNode(quote.slice(0, at)));
+  q.append(el("mark", { class: "support", title: "Supports the answer" }, highlight));
+  q.append(document.createTextNode(quote.slice(at + highlight.length)));
+  return q;
+}
+
 function answerNode(data) {
   const node = el("div", { class: "msg bot answer" });
   let text = data.text;
@@ -174,7 +188,7 @@ function answerNode(data) {
       s.append(el("span", { class: "cite-src" }, sourceName(c.source_id)));
       if (c.control_id) s.append(el("span", { class: "cite-ctl" }, c.control_id));
       d.append(s);
-      d.append(el("blockquote", {}, c.quote));
+      d.append(quoteNode(c.quote, c.highlight));
       if (c.url) d.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source ↗"));
       list.append(d);
     });

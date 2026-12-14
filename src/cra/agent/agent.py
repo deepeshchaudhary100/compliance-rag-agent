@@ -9,6 +9,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
+from cra.agent.highlight import claims_for, quote_with, supporting_sentence
 from cra.agent.tools import tool_schemas
 from cra.audit.fixes import FixProposal, propose_fix
 from cra.audit.rules import Finding, audit
@@ -68,6 +69,8 @@ class Citation(BaseModel):
     control_id: str | None
     url: str
     quote: str
+    # The quote's sentence that supports the answer (the chat marks it), if one matches.
+    highlight: str | None = None
 
 
 class AgentAnswer(BaseModel):
@@ -303,16 +306,7 @@ class Agent:
             )
             text = f"{text}\n\nAll findings:\n{bullets}"
 
-        citations = [
-            Citation(
-                chunk_id=cid,
-                source_id=state.retrieved[cid].source_id,
-                control_id=state.retrieved[cid].control_id,
-                url=state.retrieved[cid].url,
-                quote=state.retrieved[cid].text[:300],
-            )
-            for cid in cited
-        ]
+        citations = [_citation(state.retrieved[cid], cid, text) for cid in cited]
         fixes = [propose_fix(f, state.snapshot) for f in findings]
         return AgentAnswer(
             text=text,
@@ -322,6 +316,18 @@ class Agent:
             fixes=fixes,
             trace=state.trace,
         )
+
+
+def _citation(chunk: Chunk, cid: str, answer: str) -> Citation:
+    best = supporting_sentence(chunk.text, claims_for(answer, cid))
+    return Citation(
+        chunk_id=cid,
+        source_id=chunk.source_id,
+        control_id=chunk.control_id,
+        url=chunk.url,
+        quote=quote_with(chunk.text, best),
+        highlight=best,
+    )
 
 
 def _check_citations(text: str, retrieved: dict[str, Chunk]) -> tuple[str, list[str]]:
