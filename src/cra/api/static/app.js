@@ -806,6 +806,20 @@ async function load() {
   renderAccount(me);
   renderAccess(me);
   if (approved) {
+    // People who use the tool land on it; the intro stays one scroll up.
+    if (!location.hash && scrollY < 40) {
+      const curtain = $("#curtain");
+      if (curtain) curtain.hidden = true;
+      // #banners sits right above the workbench; status notices appear there later.
+      const go = () => $("#banners")?.scrollIntoView({ behavior: "instant", block: "start" });
+      go();
+      // The display font loads after this and changes the intro's height: jump again
+      // once it is in, unless the reader has scrolled meanwhile.
+      const landed = scrollY;
+      document.fonts?.ready.then(() => {
+        if (Math.abs(scrollY - landed) < 4) go();
+      });
+    }
     setQuota(me.user.remaining);
     renderDocs();
     renderTokens();
