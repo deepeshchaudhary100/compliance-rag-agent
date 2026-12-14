@@ -12,7 +12,7 @@ lifecycle rule, and two IAM policies.
 | `cra-memory-high` | VM memory above 90% for 15 minutes (only if `instance_ocid` is set) |
 | `cra-backups` bucket | daily `.tar.gz` of the SQLite databases and the embedding cache |
 | `cra-objectstorage-lifecycle` policy | lets Object Storage delete backups after 14 days |
-| `cra-vm-runtime` policy | the VM may post `cra_app` metrics and create/read (not delete) backups |
+| `cra-vm-runtime` policy | the VM may post `cra_app` metrics, create/read (not delete) backups, and publish to `cra-alerts` (the A1 launch email) |
 | `craBastion` (if `instance_ocid` is set) | SSH through OCI Bastion, so port 22 can be closed to the internet |
 
 Not managed here (they already exist): the VM, the `cra-a1-launcher` dynamic group,
