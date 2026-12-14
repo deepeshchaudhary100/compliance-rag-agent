@@ -200,3 +200,10 @@ def test_due_when_results_predate_the_full_chunk_judge(tmp_path):
     due, out = _due(tmp_path, {"dense_fallbacks": 0})
     assert due and "judge" in out
     assert not _due(tmp_path, {"dense_fallbacks": 0, "metric_version": 2})[0]
+
+
+def test_eval_saves_answers_and_rejudges_them_when_only_the_metric_changed():
+    script = SCRIPT.read_text()
+    assert "--answers-out data/eval/answers.jsonl" in script
+    assert "--rejudge data/eval/answers-prev.jsonl" in script
+    assert '"due: metric changed"*' in script

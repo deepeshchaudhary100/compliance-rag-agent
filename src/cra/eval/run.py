@@ -13,7 +13,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from cra.agent.agent import DONT_KNOW, Agent
+from cra.agent.agent import DONT_KNOW, Agent, AgentAnswer, Citation
 from cra.audit.rules import RULES, audit
 from cra.audit.snapshot import load_snapshot
 from cra.config import get_settings
@@ -156,6 +156,13 @@ def _score_one(agent: Agent, judge, row: dict) -> dict:
     rec["dont_know"] = answer.text.strip() == DONT_KNOW
     if not row["answerable"] or rec["dont_know"]:
         return rec
+    # Saved so a judge or metric change can re-score it without asking the models again.
+    rec["answer"] = {"text": answer.text, "citations": [c.model_dump() for c in answer.citations]}
+    return _judge_answer(answer, row, judge, retriever, rec)
+
+
+def _judge_answer(answer: AgentAnswer, row: dict, judge, retriever, rec: dict) -> dict:
+    """Citation accuracy and faithfulness of one answer (fills rec)."""
     expected = _expected(row)
     rec["cite"] = (
         statistics.fmean(
@@ -167,15 +174,31 @@ def _score_one(agent: Agent, judge, row: dict) -> dict:
         if answer.citations
         else 0.0
     )
+    store = getattr(retriever, "store", None)
+    lookup = (lambda cid: store.get(cid).text) if store is not None else None
+    rec["skipped"] = False
     try:
-        store = getattr(retriever, "store", None)
-        lookup = (lambda cid: store.get(cid).text) if store is not None else None
         rec["faith"] = faithfulness(answer, judge, chunk_text=lookup)
     except LLMUnavailable as exc:
         # The judge is out of quota: keep the run, report how many went unscored.
         rec["skipped"] = True
         print(f"judge unavailable, faithfulness not scored: {str(exc)[:120]}")
     return rec
+
+
+def _rejudge(saved: dict, row: dict, judge, retriever) -> dict:
+    """Score a saved answer again (the judge or metric changed); no answer-model calls."""
+    rec = {k: v for k, v in saved.items() if k not in ("cite", "faith")}
+    if not row["answerable"] or rec.get("dont_know") or "answer" not in rec:
+        return rec
+    answer = AgentAnswer(
+        text=rec["answer"]["text"],
+        citations=[Citation(**c) for c in rec["answer"]["citations"]],
+        findings=[],
+        fixes=[],
+        trace=[],
+    )
+    return _judge_answer(answer, row, judge, retriever, rec)
 
 
 def _load_checkpoint(path: Path | None) -> dict[str, dict]:
@@ -190,21 +213,37 @@ def _load_checkpoint(path: Path | None) -> dict[str, dict]:
 
 
 def eval_answers(
-    agent: Agent, judge, golden: list[dict], mode: str = "", checkpoint: Path | None = None
+    agent: Agent,
+    judge,
+    golden: list[dict],
+    mode: str = "",
+    checkpoint: Path | None = None,
+    answers_out: Path | None = None,
+    saved_answers: Path | None = None,
 ) -> dict:
-    """checkpoint: a JSONL file of scored questions; a rerun skips them (resume after a crash)."""
+    """checkpoint: a JSONL file of scored questions; a rerun skips them (resume after a crash).
+    answers_out: every question's answer and scores, kept after the run.
+    saved_answers: an earlier answers_out; its answers are judged again, not regenerated."""
     mode = mode or agent.retrieval_mode
     done = _load_checkpoint(checkpoint)
+    saved = _load_checkpoint(saved_answers)
+    out_rows: list[dict] = []
     faith, cite_acc, dont_know_ok, answered, lat = [], [], [], [], []
     judge_skipped = 0
     for row in golden:
         key = f"{mode}\t{row['question']}"
         rec = done.get(key)
+        if rec is None and key in saved:
+            rec = _rejudge(saved[key], row, judge, getattr(agent, "retriever", None))
+            if checkpoint and not rec.get("skipped"):
+                with checkpoint.open("a") as f:
+                    f.write(json.dumps({"key": key, "rec": rec}) + "\n")
         if rec is None:
             rec = _score_one(agent, judge, row)
             if checkpoint and not rec["skipped"] and not rec["fallback"]:
                 with checkpoint.open("a") as f:
                     f.write(json.dumps({"key": key, "rec": rec}) + "\n")
+        out_rows.append({"key": key, "rec": rec})
         lat.append(rec["lat"])
         if not row["answerable"]:
             dont_know_ok.append(1.0 if rec["dont_know"] else 0.0)
@@ -217,6 +256,8 @@ def eval_answers(
             judge_skipped += 1
         else:
             faith.append(rec["faith"])
+    if answers_out:
+        Path(answers_out).write_text("".join(json.dumps(r) + "\n" for r in out_rows))
     NUMERIC.setdefault("answers", {})[mode] = {
         "answered": _mean(answered),
         "faithfulness": _mean(faith),
@@ -333,6 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--judge-provider", choices=["gemini", "openai_compat"], default="gemini")
     ap.add_argument("--judge-model", help="judge model, e.g. gemma-4-31b-it (default: provider's)")
     ap.add_argument("--checkpoint", help="JSONL of scored questions; a rerun resumes from it")
+    ap.add_argument("--answers-out", help="JSONL of every answer and its scores, kept")
+    ap.add_argument(
+        "--rejudge", help="an earlier --answers-out file: judge its answers again, no new answers"
+    )
     args = ap.parse_args(argv)
     modes = args.modes.split(",")
     golden, injections = _load("eval/golden.jsonl"), _load("eval/injection.jsonl")
@@ -383,7 +428,12 @@ def main(argv: list[str] | None = None) -> int:
         try:
             answers = {
                 m: eval_answers(
-                    Agent(llm, retriever, retrieval_mode=m), judge, golden, checkpoint=ckpt
+                    Agent(llm, retriever, retrieval_mode=m),
+                    judge,
+                    golden,
+                    checkpoint=ckpt,
+                    answers_out=Path(args.answers_out) if args.answers_out else None,
+                    saved_answers=Path(args.rejudge) if args.rejudge else None,
                 )
                 for m in modes
             }
