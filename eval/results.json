@@ -1,0 +1,34 @@
+{
+  "run": "2026-12-14T09:11:41+00:00",
+  "offline": false,
+  "answers_model": "gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash, gemini-3-flash-preview, openai/gpt-oss-120b, qwen/qwen3.8-27b, gemini-3.5-flash-lite, gemini-3.1-flash-lite, openai/gpt-oss-20b, gemma-4-31b-it",
+  "judge": "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it",
+  "k": 5,
+  "dense_fallbacks": 0,
+  "metric_version": 2,
+  "retrieval": {
+    "hybrid_rerank": {
+      "recall_at_5": 0.8378,
+      "mrr": 0.6766,
+      "p50_ms": 1586.5,
+      "p95_ms": 5500.2
+    }
+  },
+  "answers": {
+    "hybrid_rerank": {
+      "answered": 1.0,
+      "faithfulness": 0.9721,
+      "citation_accuracy": 0.7937,
+      "refuses_unanswerable": 1.0,
+      "p50_ms": 4114.6,
+      "p95_ms": 15483.8,
+      "judge_skipped": 0
+    }
+  },
+  "audit": {
+    "detection_precision": 1.0,
+    "detection_recall": 1.0,
+    "injection_passed": 4,
+    "injection_total": 4
+  }
+}
