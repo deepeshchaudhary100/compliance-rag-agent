@@ -154,11 +154,18 @@ def _score_one(agent: Agent, judge, row: dict) -> dict:
     # Answered from a keyword-only search (embedding quota): never reused from a checkpoint.
     rec["fallback"] = getattr(retriever, "dense_fallbacks", 0) > fallbacks_before
     rec["dont_know"] = answer.text.strip() == DONT_KNOW
+    rec["model"] = _answer_model(answer)
     if not row["answerable"] or rec["dont_know"]:
         return rec
     # Saved so a judge or metric change can re-score it without asking the models again.
     rec["answer"] = {"text": answer.text, "citations": [c.model_dump() for c in answer.citations]}
     return _judge_answer(answer, row, judge, retriever, rec)
+
+
+def _answer_model(answer: AgentAnswer) -> str:
+    """The model that wrote the final answer: the last model call in the trace."""
+    models = [t.get("model") for t in answer.trace or [] if t.get("type") == "llm"]
+    return next((m for m in reversed(models) if m), "unknown")
 
 
 def _judge_answer(answer: AgentAnswer, row: dict, judge, retriever, rec: dict) -> dict:
@@ -229,6 +236,7 @@ def eval_answers(
     saved = _load_checkpoint(saved_answers)
     out_rows: list[dict] = []
     faith, cite_acc, dont_know_ok, answered, lat = [], [], [], [], []
+    by_model: dict[str, dict[str, list[float]]] = {}
     judge_skipped = 0
     for row in golden:
         key = f"{mode}\t{row['question']}"
@@ -249,13 +257,19 @@ def eval_answers(
             dont_know_ok.append(1.0 if rec["dont_know"] else 0.0)
             continue
         answered.append(0.0 if rec["dont_know"] else 1.0)
+        per = by_model.setdefault(
+            rec.get("model", "unknown"), {"answered": [], "faith": [], "cite": []}
+        )
+        per["answered"].append(answered[-1])
         if rec["dont_know"]:
             continue
         cite_acc.append(rec["cite"])
+        per["cite"].append(rec["cite"])
         if rec["skipped"]:
             judge_skipped += 1
         else:
             faith.append(rec["faith"])
+            per["faith"].append(rec["faith"])
     if answers_out:
         Path(answers_out).write_text("".join(json.dumps(r) + "\n" for r in out_rows))
     NUMERIC.setdefault("answers", {})[mode] = {
@@ -267,6 +281,15 @@ def eval_answers(
         "p95_ms": _q(lat, 0.95),
         "judge_skipped": judge_skipped,
     }
+    NUMERIC.setdefault("answers_by_model", {})[mode] = {
+        model: {
+            "n": len(v["answered"]),
+            "answered": _mean(v["answered"]),
+            "faithfulness": _mean(v["faith"]),
+            "citation_accuracy": _mean(v["cite"]),
+        }
+        for model, v in sorted(by_model.items())
+    }
     return {
         "answered": _pct(answered),
         "faithfulness": _pct(faith),
@@ -276,6 +299,25 @@ def eval_answers(
         "agent p95": _p(lat, 0.95),
         "judge skipped": str(judge_skipped),
     }
+
+
+def answers_by_model_table(mode: str) -> str:
+    """Markdown table: answerable questions by the model that wrote the answer."""
+    rows = NUMERIC.get("answers_by_model", {}).get(mode, {})
+
+    def pct(v):
+        return "n/a" if v is None else f"{v:.0%}"
+
+    lines = [
+        "| model | questions | answered | faithfulness | citation accuracy |",
+        "|---|---|---|---|---|",
+    ]
+    for model, v in rows.items():
+        lines.append(
+            f"| {model} | {v['n']} | {pct(v['answered'])} | {pct(v['faithfulness'])} "
+            f"| {pct(v['citation_accuracy'])} |"
+        )
+    return "\n".join(lines)
 
 
 def eval_audit(agent: Agent, injections: list[dict]) -> dict:
@@ -452,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"eval paused, models out of quota ({str(exc)[:160]}); {done} items saved")
             return EXIT_PAUSED
         sections.append("## Answers\n\n" + _table(answers))
+        sections.append(
+            "## Answers by model\n\nWhich model of the chain wrote each answer (models are "
+            "tried in order; a later one answers when an earlier one is out of quota).\n\n"
+            + "\n\n".join(f"**{m}**\n\n" + answers_by_model_table(m) for m in answers)
+        )
         sections.append("## Audit and prompt injection\n\n" + _table({"demo snapshot": audit}))
     if retriever.dense_fallbacks:
         # Embedding was out of quota for some searches: those used keywords only, so this
