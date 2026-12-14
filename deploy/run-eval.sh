@@ -141,7 +141,7 @@ if [[ ${reason:-} == "due: metric changed"* && -s data/eval/answers.jsonl ]]; th
   rejudge=(--rejudge data/eval/answers-prev.jsonl)
 fi
 docker compose run --rm -T app python -m cra.eval.run --modes hybrid_rerank \
-  --judge-provider gemini --judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it \
+  --judge-provider gemini --judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it,groq:openai/gpt-oss-120b \
   --checkpoint data/eval/checkpoint.jsonl --answers-out data/eval/answers.jsonl "${rejudge[@]}" \
   --out data/eval/results.md --json-out data/eval/results.json </dev/null
 rc=$?
