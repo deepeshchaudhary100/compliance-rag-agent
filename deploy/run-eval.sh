@@ -131,6 +131,10 @@ case ${1:-} in
     flock -w 3600 9 || { echo "eval/reindex busy for an hour; self-test next week" >&2; exit 0; }
     docker compose run --rm -T app python scripts/selftest.py </dev/null
     exit 0 ;;
+  --report)
+    cd /opt/cra
+    docker compose run --rm -T app python scripts/weekly_report.py </dev/null || true
+    exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
   --if-due)
     reason=$(check_due "$EVAL_DIR") || { echo "$reason"; exit 0; }
