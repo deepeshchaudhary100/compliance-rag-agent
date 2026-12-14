@@ -2,14 +2,14 @@
    The intro keeps its own dark palette in both themes; the workbench follows the theme. */
 
 .immersive {
-  --i-bg: #05080d;
-  --i-bg-2: #0a1018;
-  --i-ink: #e9f0f7;
-  --i-muted: #8a99ab;
-  --i-line: rgba(148, 178, 214, .16);
+  --i-bg: #0f0f11;
+  --i-bg-2: #151517;
+  --i-ink: #e2e2e6;
+  --i-muted: #a3a3ab;
+  --i-line: rgba(255, 255, 255, .1);
   --i-accent: #6aa7ff;
   --i-accent-2: #9b8cff;
-  --i-glass: rgba(18, 28, 42, .55);
+  --i-glass: rgba(28, 28, 32, .62);
   color: var(--i-ink);
   background: var(--i-bg);
 }
@@ -56,8 +56,8 @@ html { scroll-behavior: smooth; }
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); align-items: center;
   gap: 2rem; padding: 4rem clamp(1.25rem, 5vw, 5rem) 5rem;
   background:
-    radial-gradient(60% 70% at 70% 40%, rgba(77, 112, 200, .18), transparent 70%),
-    radial-gradient(40% 50% at 15% 80%, rgba(155, 140, 255, .12), transparent 70%),
+    radial-gradient(60% 70% at 70% 40%, rgba(255, 255, 255, .035), transparent 70%),
+    
     var(--i-bg);
 }
 .hero-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; }
@@ -69,7 +69,7 @@ html { scroll-behavior: smooth; }
 .hero-labels span {
   position: absolute; left: 0; top: 0; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase;
   color: var(--i-muted); white-space: nowrap; will-change: transform, opacity;
-  padding: .15rem .45rem; border: 1px solid var(--i-line); border-radius: 999px; background: rgba(5, 8, 13, .5);
+  padding: .15rem .45rem; border: 1px solid var(--i-line); border-radius: 999px; background: rgba(15, 15, 17, .6);
 }
 .hero-labels span::before {
   content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: .4rem;
@@ -100,7 +100,7 @@ html { scroll-behavior: smooth; }
   position: relative; width: min(19rem, 100%); padding: 1rem 1.2rem; border-radius: 16px;
   background: var(--i-glass); border: 1px solid var(--i-line);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .35); display: grid; gap: .15rem;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .4); display: grid; gap: .15rem;
   opacity: 0; animation: rise 1s .55s cubic-bezier(.2, .7, .2, 1) forwards;
 }
 .glass-card:nth-child(2) { margin-right: 3rem; animation-delay: .7s; }
@@ -128,15 +128,12 @@ html { scroll-behavior: smooth; }
 .spot { position: relative; }
 .spot::after {
   content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; padding: 1px;
-  background: radial-gradient(220px circle at var(--mx, -999px) var(--my, -999px), rgba(130, 170, 255, .75), transparent 60%);
+  background: radial-gradient(220px circle at var(--mx, -999px) var(--my, -999px), rgba(255, 255, 255, .45), transparent 60%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0; transition: opacity .3s;
 }
 .spot:hover::after { opacity: 1; }
-.panel.spot::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: radial-gradient(420px circle at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%);
-}
+
 
 /* --- scroll story: sticky visual on one side, chapters on the other */
 .story {
@@ -147,14 +144,14 @@ html { scroll-behavior: smooth; }
 .story-visual {
   position: sticky; top: 18vh; height: 64vh; align-self: start; border-radius: 22px;
   border: 1px solid var(--i-line); overflow: hidden;
-  background: radial-gradient(80% 80% at 50% 30%, rgba(77, 112, 200, .16), transparent 70%), rgba(10, 16, 24, .8);
+  background: radial-gradient(80% 80% at 50% 30%, rgba(255, 255, 255, .03), transparent 70%), #18181b;
 }
 .story-steps { display: grid; gap: 38vh; padding: 12vh 0 20vh; }
 .chapter {
   border: 1px solid var(--i-line); border-radius: 18px; padding: 1.5rem 1.6rem;
-  background: rgba(14, 21, 31, .7); transition: border-color .4s, transform .6s cubic-bezier(.2, .7, .2, 1), opacity .6s;
+  background: #18181b; transition: border-color .4s, transform .6s cubic-bezier(.2, .7, .2, 1), opacity .6s;
 }
-.chapter.active { border-color: rgba(106, 167, 255, .45); }
+.chapter.active { border-color: rgba(255, 255, 255, .22); }
 .ch-n { font-size: .78rem; letter-spacing: .14em; color: var(--i-accent); }
 .chapter h3 { font-size: clamp(1.3rem, 2.2vw, 1.75rem); margin: .4rem 0 .7rem; letter-spacing: -.01em; }
 .chapter p { color: var(--i-muted); line-height: 1.65; margin: 0 0 .9rem; }
@@ -277,7 +274,7 @@ button:active, .button:active { transform: scale(.97); }
 /* --- first-visit curtain (dismissed by a click, a key, or after a moment) */
 .curtain {
   position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; align-content: center; gap: 2rem;
-  background: #05080d; color: #e9f0f7; cursor: pointer;
+  background: #0f0f11; color: #e2e2e6; cursor: pointer;
   transition: clip-path 1s cubic-bezier(.77, 0, .18, 1); clip-path: inset(0 0 0 0);
 }
 .curtain.gone { clip-path: inset(0 0 100% 0); pointer-events: none; }
@@ -287,7 +284,7 @@ button:active, .button:active { transform: scale(.97); }
 .curtain-type span:nth-child(2) { animation-delay: .12s; }
 .curtain-type span:nth-child(3) { animation-delay: .24s; }
 .curtain-type .accent { background: linear-gradient(100deg, #8fc0ff, #b2a6ff 45%, #63e0b4); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.curtain-hint { font-size: .78rem; letter-spacing: .16em; text-transform: uppercase; color: #8a99ab; margin: 0; opacity: 0; animation: rise .6s .6s forwards; }
+.curtain-hint { font-size: .78rem; letter-spacing: .16em; text-transform: uppercase; color: #a3a3ab; margin: 0; opacity: 0; animation: rise .6s .6s forwards; }
 
 /* --- custom cursor over the intro (fine pointers only, set up from JS) */
 .cursor { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; display: none; }
@@ -300,11 +297,11 @@ button:active, .button:active { transform: scale(.97); }
 .has-cursor .immersive, .has-cursor .immersive a, .has-cursor .immersive button { cursor: none; }
 
 /* --- header goes dark over the intro */
-body.over-intro .top { background: rgba(5, 8, 13, .9); border-bottom-color: rgba(148, 178, 214, .14); color: #e9f0f7; }
-body.over-intro .top .top-nav a { color: #8a99ab; }
-body.over-intro .top .top-nav a:hover { color: #e9f0f7; }
-body.over-intro .top button.secondary, body.over-intro .top .button.secondary { color: #9cc3ff; border-color: rgba(156, 195, 255, .5); }
-body.over-intro .top .account, body.over-intro .top .account * { color: #c3ced9; }
+body.over-intro .top { background: rgba(15, 15, 17, .92); border-bottom-color: rgba(255, 255, 255, .08); color: #e2e2e6; }
+body.over-intro .top .top-nav a { color: #a3a3ab; }
+body.over-intro .top .top-nav a:hover { color: #e2e2e6; }
+body.over-intro .top button.secondary, body.over-intro .top .button.secondary { color: #dedee2; border-color: rgba(255, 255, 255, .25); }
+body.over-intro .top .account, body.over-intro .top .account * { color: #cacace; }
 .top { transition: background .3s, color .3s, border-color .3s; }
 
 @media (prefers-reduced-motion: reduce) {

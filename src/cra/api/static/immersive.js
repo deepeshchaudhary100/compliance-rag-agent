@@ -453,7 +453,6 @@
   if (visual) visual.dataset.step = "1";
 
   // --- spotlight borders and magnetic buttons -----------------------------------------
-  $$("#workbench .panel").forEach((p) => p.classList.add("spot"));
   document.addEventListener(
     "pointermove",
     (e) => {
@@ -529,14 +528,19 @@
     const dot = $(".cursor-dot", cursor), ring = $(".cursor-ring", cursor);
     const pos = { x: -100, y: -100, rx: -100, ry: -100 };
     let cursorOn = false;
+    // Shown only while the pointer is over the intro. Checked on scroll too: the wheel
+    // moves the page under a still pointer without any pointermove.
+    const place = (target) => {
+      const inIntro = !!target?.closest?.(".immersive, .curtain");
+      cursor.classList.toggle("off", !inIntro);
+      cursor.classList.toggle("hover", inIntro && !!target.closest("a, button, .chapter, .glass-card"));
+    };
     addEventListener(
       "pointermove",
       (e) => {
         pos.x = e.clientX;
         pos.y = e.clientY;
-        const inIntro = !!e.target.closest?.(".immersive, .curtain");
-        cursor.classList.toggle("off", !inIntro);
-        cursor.classList.toggle("hover", !!e.target.closest?.("a, button, .chapter, .glass-card"));
+        place(e.target);
         dot.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
         if (!cursorOn) {
           cursorOn = true;
@@ -545,6 +549,9 @@
       },
       { passive: true },
     );
+    addEventListener("scroll", () => place(document.elementFromPoint(pos.x, pos.y)), { passive: true });
+    document.documentElement.addEventListener("mouseleave", () => cursor.classList.add("off"));
+    addEventListener("blur", () => cursor.classList.add("off"));
     const follow = () => {
       pos.rx += (pos.x - pos.rx) * 0.18;
       pos.ry += (pos.y - pos.ry) * 0.18;
@@ -552,7 +559,6 @@
       if (Math.abs(pos.x - pos.rx) + Math.abs(pos.y - pos.ry) > 0.3) requestAnimationFrame(follow);
       else cursorOn = false;
     };
-    document.addEventListener("pointerleave", () => cursor.classList.add("off"));
   }
 
   // --- marquee: drifts on its own, speeds up with the scroll ---------------------------
