@@ -164,6 +164,10 @@ class Settings(BaseSettings):
         return self.data_dir / "app.db"
 
     @property
+    def crosswalk_file(self) -> Path:
+        return self.data_dir / "crosswalk.json"
+
+    @property
     def index_dir(self) -> Path:
         return self.data_dir / "index"
 

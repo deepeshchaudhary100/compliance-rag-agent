@@ -203,3 +203,4 @@ body.plain { background: var(--bg); }
 
 .typing .typing-status{margin-left:.5rem;font-size:.85rem;color:var(--muted,#6b7280)}
 .cite blockquote mark.support{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;border-radius:3px;padding:0 .1em}
+.crosswalk{font-size:.8rem;color:var(--muted,#6b7280);margin-top:.35rem}

@@ -115,6 +115,24 @@ case ${1:-} in
     # A failure here must not stop the eval that runs after it.
     docker compose run --rm -T app python scripts/build_examples.py </dev/null || true
     exit 0 ;;
+  --crosswalk-if-due)
+    # NIST's CSF 2.0 and ISO 27001 mappings for SP 800-53: fetched when missing, then
+    # weekly. A failed or odd download keeps the previous file and never stops the eval.
+    cd /opt/cra
+    if [[ -n $(find data/crosswalk.json -mtime -7 2>/dev/null) ]]; then
+      echo "crosswalk not due: refreshed this week"; exit 0
+    fi
+    if [[ -n $(find data/crosswalk.failed -mmin -1440 2>/dev/null) ]]; then
+      echo "crosswalk failed in the last day; retrying tomorrow"; exit 0
+    fi
+    exec 9>/run/cra-eval.lock
+    flock -n 9 || { echo "an eval is running; crosswalk next time" >&2; exit 0; }
+    if docker compose run --rm -T app python scripts/crosswalk.py </dev/null; then
+      rm -f data/crosswalk.failed
+    else
+      touch data/crosswalk.failed
+    fi
+    exit 0 ;;
   --discover)
     # Weekly: new and changed documents from publishers.yaml. Shares the eval lock, so it
     # never writes raw files while a reindex reads them (waits up to an hour).

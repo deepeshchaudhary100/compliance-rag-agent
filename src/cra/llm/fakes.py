@@ -34,9 +34,11 @@ class FakeLLM:
     def __init__(self, script: list[LLMResponse]):
         self._script = list(script)
         self.calls: list[list[Message]] = []
+        self.tools: list[list[dict]] = []  # the tool schemas offered on each call
 
     def generate(self, messages: list[Message], tools: list[dict]) -> LLMResponse:
         self.calls.append(list(messages))
+        self.tools.append(list(tools))
         if not self._script:
             raise RuntimeError("FakeLLM script exhausted")
         return self._script.pop(0)

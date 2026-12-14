@@ -165,3 +165,48 @@ def test_audit_accepts_a_cloud_asset_export():
         "/api/audit", files={"file": ("assets.jsonl", ndjson, "application/x-ndjson")}
     )
     assert r.status_code == 200 and r.json()["project_id"] == "demo-assets"
+
+
+def _with_crosswalk(tmp_path):
+    (tmp_path / "crosswalk.json").write_text(
+        '{"controls": {"AC-6": {"csf": ["PR.AA-05"], "iso": ["A.8.2"]}}}'
+    )
+    return _client(ready=False, data_dir=tmp_path)
+
+
+def test_audit_response_carries_nist_crosswalks_for_finding_controls(tmp_path):
+    body = _with_crosswalk(tmp_path).post("/api/audit", data={"use_demo_snapshot": "true"}).json()
+    assert body["crosswalk"]["AC-6"]["csf"] == ["PR.AA-05"]
+    assert "PCI 7.2.2" not in body["crosswalk"]  # only SP 800-53 ids are looked up
+
+
+def test_crosswalk_endpoint(tmp_path):
+    c = _with_crosswalk(tmp_path)
+    assert c.get("/api/crosswalk/AC-06").json()["iso"] == ["A.8.2"]
+    assert c.get("/api/crosswalk/AC-6(2)").json()["via"] == "AC-6"
+    assert c.get("/api/crosswalk/ZZ-1").status_code == 404
+
+
+def test_chat_crosswalk_covers_cited_nist_controls_only(tmp_path):
+    class NistAgent(FakeAgent):
+        def run(self, question, snapshot=None):
+            nist = Citation(
+                chunk_id="nist-800-53r5:AC-6:0",
+                source_id="nist-800-53r5",
+                control_id="AC-6",
+                url="u",
+                quote="q",
+            )
+            other = Citation(
+                chunk_id="s:AC-6:0", source_id="s", control_id="AC-6", url="u", quote="q"
+            )
+            return AgentAnswer(text="t", citations=[nist, other], findings=[], fixes=[], trace=[])
+
+    (tmp_path / "crosswalk.json").write_text(
+        '{"controls": {"AC-6": {"csf": ["PR.AA-05"], "iso": []}}}'
+    )
+    c = _client(agent=NistAgent(), data_dir=tmp_path)
+    body = c.post("/api/chat", json={"question": "least privilege?"}).json()
+    assert body["crosswalk"] == {
+        "AC-6": {"control": "AC-6", "csf": ["PR.AA-05"], "iso": [], "via": None}
+    }

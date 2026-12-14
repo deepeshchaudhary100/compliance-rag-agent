@@ -4,6 +4,7 @@ import sys
 
 from cra.agent.agent import Agent
 from cra.config import Settings, get_settings
+from cra.crosswalk import Crosswalk
 from cra.index.store import IndexStore
 from cra.llm.gemini import GeminiEmbedder, GeminiWebSearch
 from cra.llm.providers import build_chat
@@ -36,6 +37,7 @@ def build_agent(settings: Settings, store: IndexStore | None = None) -> Agent:
         retrieval_mode=settings.retrieval_mode,
         web_searcher=web,
         mode=settings.answer_mode,
+        crosswalk=Crosswalk(settings.crosswalk_file),
     )
 
 

@@ -220,3 +220,44 @@ def test_citation_marks_the_sentence_that_supports_the_answer(store):
     cite = agent.run("How is the boundary protected?").citations[0]
     assert cite.highlight and cite.highlight in cite.quote
     assert "inbound internet traffic" in cite.highlight
+
+
+def test_map_control_gives_a_citable_nist_crosswalk(store, tmp_path):
+    import json as _json
+
+    from cra.crosswalk import Crosswalk
+
+    path = tmp_path / "crosswalk.json"
+    path.write_text(
+        _json.dumps(
+            {
+                "controls": {
+                    "AC-6": {
+                        "csf": ["PR.AA-05"],
+                        "iso": ["A.8.2", "A.5.15"],
+                    }
+                }
+            }
+        )
+    )
+    script = [
+        LLMResponse(text=None, tool_calls=[ToolCall("map_control", {"control": "AC-06(1)"})]),
+        LLMResponse("AC-6 maps to CSF PR.AA-05 [crosswalk:AC-6(1):0]."),
+    ]
+    agent, llm = _agent(store, script, crosswalk=Crosswalk(path))
+    events = []
+    answer = agent.run("What does AC-6(1) map to in CSF 2.0?", on_event=events.append)
+    assert "map_control" in {t["name"] for t in llm.tools[0]}
+    cite = answer.citations[0]
+    assert cite.source_id == "nist-crosswalk" and cite.url.startswith("https://csrc.nist.gov/")
+    assert "PR.AA-05" in cite.quote and "through its base control AC-6" in cite.quote
+    assert "A.5.15" in cite.quote
+    assert any("crosswalks for AC-06(1)" in e["text"] for e in events)
+
+
+def test_no_map_control_tool_without_crosswalk_data(store, tmp_path):
+    from cra.crosswalk import Crosswalk
+
+    agent, llm = _agent(store, [LLMResponse("x")], crosswalk=Crosswalk(tmp_path / "none.json"))
+    agent.run("q")
+    assert "map_control" not in {t["name"] for t in llm.tools[0]}

@@ -28,6 +28,7 @@ from cra.audit.fixes import propose_fix
 from cra.audit.rules import audit
 from cra.audit.snapshot import Snapshot, SnapshotError, load_snapshot
 from cra.config import Settings, get_settings
+from cra.crosswalk import Crosswalk
 from cra.logging import configure_logging, get_logger, request_id_var
 
 STATIC = Path(__file__).parent / "static"
@@ -339,6 +340,28 @@ def create_app(
             return []
         return data if isinstance(data, list) else []
 
+    crosswalk = Crosswalk(settings.crosswalk_file)
+
+    def _crosswalk_for(result: dict) -> dict:
+        """NIST CSF 2.0 / ISO 27001 mappings for the 800-53 controls an answer cites or its
+        findings name; looked up per response, so cached answers get a refreshed crosswalk."""
+        controls = [
+            c.get("control_id")
+            for c in result.get("citations", [])
+            if c.get("source_id", "").startswith("nist-800-53")
+        ]
+        controls += [cid for f in result.get("findings", []) for cid in f.get("control_ids", [])]
+        return crosswalk.many(dict.fromkeys(controls))
+
+    @app.get("/api/crosswalk/{control}")
+    @rate
+    def crosswalk_lookup(request: Request, control: str):
+        """NIST's published mapping of one SP 800-53 control (public data, no sign-in)."""
+        entry = crosswalk.lookup(control[:20])
+        if entry is None:
+            raise HTTPException(404, "No NIST CSF 2.0 or ISO 27001 mapping for that control")
+        return entry
+
     def answer_question(request: Request, body: ChatRequest, who, on_event=None, deadline=None):
         """The chat request, shared by /api/chat and /api/chat/stream. deadline: seconds the
         agent may take (None: no limit here; the stream has its own)."""
@@ -377,7 +400,13 @@ def create_app(
             if hit is not None:
                 get_ledger().outcome("cached", day)
                 # A cached answer costs no model call, so it does not use the daily limit.
-                return {**hit, "request_id": rid, "remaining": remaining, "cached": True}
+                return {
+                    **hit,
+                    "crosswalk": _crosswalk_for(hit),
+                    "request_id": rid,
+                    "remaining": remaining,
+                    "cached": True,
+                }
 
         if quota_user is not None and remaining == 0:
             get_ledger().outcome("quota", day)
@@ -421,7 +450,13 @@ def create_app(
             # Only answered questions count; a model outage does not use the quota.
             get_access().add_usage(quota_user.id, day)
             remaining = quota_user.remaining(used + 1)
-        return {**result, "request_id": rid, "remaining": remaining, "cached": False}
+        return {
+            **result,
+            "crosswalk": _crosswalk_for(result),
+            "request_id": rid,
+            "remaining": remaining,
+            "cached": False,
+        }
 
     @app.post("/api/chat")
     @rate
@@ -936,6 +971,7 @@ def create_app(
             "project_id": snapshot.project_id,
             "findings": [f.model_dump() for f in findings],
             "fixes": [propose_fix(f, snapshot).model_dump() for f in findings],
+            "crosswalk": _crosswalk_for({"findings": [f.model_dump() for f in findings]}),
             # Terraform and Cloud Asset exports are converted; the chat sends this form back.
             "snapshot": snapshot.model_dump(mode="json"),
         }
