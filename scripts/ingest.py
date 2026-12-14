@@ -17,7 +17,11 @@ PARTIAL = 4
 
 def main() -> int:
     settings = get_settings()
-    chunks, problems = build_chunks(settings.raw_dir, load_sources(Path("sources.yaml")))
+    chunks, problems = build_chunks(
+        settings.raw_dir,
+        load_sources(Path("sources.yaml")),
+        cache_dir=settings.index_dir / "parse-cache",
+    )
     for problem in problems:
         print(f"[warn] {problem}")
     if not chunks:
