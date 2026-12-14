@@ -342,3 +342,15 @@ def test_a_model_that_hangs_gets_a_clear_busy_answer_before_the_load_balancer_cu
     assert r.status_code == 503 and "busy" in r.json()["detail"]
     # A question the model never answered does not use the daily limit.
     assert c.get("/api/me").json()["user"]["remaining"] == 1
+
+
+def test_disabled_step_buttons_say_why(env, tmp_path):
+    import json as _json
+
+    c, _, _, app = env
+    (tmp_path / "index").mkdir(exist_ok=True)
+    (tmp_path / "index" / "progress.json").write_text(
+        _json.dumps({"embedded": 9, "total": 9, "updated_at": "2026-12-14T00:00:00+00:00"})
+    )
+    page = _page(app)
+    assert "title='Nothing to do: this step is complete.'" in _button(page, "/admin/reindex")
