@@ -22,33 +22,160 @@ function addMessage(kind, text) {
   return node;
 }
 
+// --- answer rendering ----------------------------------------------------------
+// A small Markdown subset (headings, lists, bold, italic, inline code, code blocks,
+// paragraphs) built with DOM nodes and textContent only: model text never reaches
+// innerHTML. Citation markers [source:control:n] become numbered links to the sources.
+
+const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*\*|\[[a-z0-9][a-z0-9-]*:[^\[\]\s]+:\d+\])/g;
+
+function inline(parent, text, refs) {
+  let last = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > last) parent.append(document.createTextNode(text.slice(last, m.index)));
+    const t = m[0];
+    if (t.startsWith("**")) parent.append(el("strong", {}, t.slice(2, -2)));
+    else if (t.startsWith("`")) parent.append(el("code", { class: "inline" }, t.slice(1, -1)));
+    else if (t.startsWith("[")) {
+      const n = refs.indexOf(t.slice(1, -1)) + 1;
+      if (n > 0) {
+        const a = el("a", { class: "ref", href: "#", title: t.slice(1, -1) }, String(n));
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          const card = a.closest(".answer")?.querySelector(`.cite[data-n="${n}"]`);
+          if (card) {
+            card.open = true;
+            card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            card.classList.add("flash");
+            setTimeout(() => card.classList.remove("flash"), 1200);
+          }
+        });
+        parent.append(a);
+      }
+    } else parent.append(el("em", {}, t.slice(1, -1)));
+    last = m.index + t.length;
+  }
+  if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+}
+
+function renderMarkdown(text, refs) {
+  const root = el("div", { class: "md" });
+  const lines = text.replace(/\r/g, "").split("\n");
+  let para = [];
+  let list = null; // {node, ordered, indent}
+  let sub = null;
+  const flush = () => {
+    if (para.length) {
+      const p = el("p");
+      inline(p, para.join(" "), refs);
+      root.append(p);
+      para = [];
+    }
+  };
+  const endList = () => {
+    list = null;
+    sub = null;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (raw.trim().startsWith("```")) {
+      flush();
+      endList();
+      const code = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith("```"); i++) code.push(lines[i]);
+      root.append(el("pre", {}, code.join("\n")));
+      continue;
+    }
+    if (!raw.trim()) {
+      flush();
+      continue;
+    }
+    const h = raw.match(/^\s*(#{1,4})\s+(.*)$/);
+    if (h) {
+      flush();
+      endList();
+      const node = el(h[1].length <= 2 ? "h3" : "h4");
+      inline(node, h[2].replace(/\*\*/g, ""), refs);
+      root.append(node);
+      continue;
+    }
+    const li = raw.match(/^(\s*)([*\-•]|\d+[.)])\s+(.*)$/);
+    if (li) {
+      flush();
+      const indent = li[1].replace(/\t/g, "    ").length;
+      const ordered = /\d/.test(li[2]);
+      if (list && indent > list.indent) {
+        if (!sub || sub.ordered !== ordered) {
+          sub = { node: el(ordered ? "ol" : "ul"), ordered };
+          (list.node.lastElementChild || list.node).append(sub.node);
+        }
+        const item = el("li");
+        inline(item, li[3], refs);
+        sub.node.append(item);
+        continue;
+      }
+      if (!list || list.ordered !== ordered) {
+        list = { node: el(ordered ? "ol" : "ul"), ordered, indent };
+        if (ordered) {
+          const start = parseInt(li[2], 10);
+          if (start > 1) list.node.setAttribute("start", String(start));
+        }
+        root.append(list.node);
+      }
+      sub = null;
+      const item = el("li");
+      inline(item, li[3], refs);
+      list.node.append(item);
+      continue;
+    }
+    if (list && /^\s{2,}\S/.test(raw)) {
+      // continuation of the previous list item
+      const target = (sub && sub.node.lastElementChild) || list.node.lastElementChild;
+      target.append(document.createTextNode(" "));
+      inline(target, raw.trim(), refs);
+      continue;
+    }
+    endList();
+    para.push(raw.trim());
+  }
+  flush();
+  return root;
+}
+
+function sourceName(id) {
+  return (
+    {
+      "nist-800-53r5": "NIST SP 800-53",
+      "pci-dss-v4": "PCI DSS v4",
+      "rbi-itgrcap": "RBI IT Governance",
+      "gcp-security": "Google Cloud security",
+      doc: "Your document",
+    }[id] || id
+  );
+}
+
 function answerNode(data) {
-  const node = el("div", { class: "msg bot" });
+  const node = el("div", { class: "msg bot answer" });
   let text = data.text;
   if (text.startsWith(GENERAL_LABEL)) {
     node.append(el("div", { class: "badge-general" }, GENERAL_LABEL));
-    node.append(el("br"));
     text = text.slice(GENERAL_LABEL.length).trim();
   }
-  const order = data.citations.map((c) => c.chunk_id);
-  let last = 0;
-  for (const m of text.matchAll(MARKER)) {
-    node.append(document.createTextNode(text.slice(last, m.index)));
-    const n = order.indexOf(m[1]) + 1;
-    node.append(el("span", { class: "ref", title: m[1] }, n > 0 ? `[${n}]` : ""));
-    last = m.index + m[0].length;
-  }
-  node.append(document.createTextNode(text.slice(last)));
+  const refs = data.citations.map((c) => c.chunk_id);
+  node.append(renderMarkdown(text, refs));
 
   if (data.citations.length) {
+    node.append(el("div", { class: "cites-title" }, `Sources (${data.citations.length})`));
     const list = el("div", { class: "cites" });
     data.citations.forEach((c, i) => {
-      const d = el("details", { class: "cite" });
-      const source = c.source_id === "doc" ? "your document" : c.source_id;
-      const label = `[${i + 1}] ${source}${c.control_id ? " · " + c.control_id : ""}`;
-      d.append(el("summary", {}, label));
+      const d = el("details", { class: "cite", "data-n": String(i + 1) });
+      const s = el("summary");
+      s.append(el("span", { class: "cite-n" }, String(i + 1)));
+      s.append(el("span", { class: "cite-src" }, sourceName(c.source_id)));
+      if (c.control_id) s.append(el("span", { class: "cite-ctl" }, c.control_id));
+      d.append(s);
       d.append(el("blockquote", {}, c.quote));
-      if (c.url) d.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source"));
+      if (c.url) d.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source ↗"));
       list.append(d);
     });
     node.append(list);
@@ -61,7 +188,8 @@ function renderAnswer(data) {
   const llm = (data.trace || []).filter((t) => t.type === "llm" && t.model);
   const model = llm.length ? ` · ${llm[llm.length - 1].model}` : "";
   const cached = data.cached ? " · cached answer (did not use your daily limit)" : "";
-  node.append(el("div", { class: "meta" }, `request ${data.request_id}${model}${cached}`));
+  node.append(el("div", { class: "meta" }, `${model.replace(" · ", "")}${cached}`.trim() || " "));
+  node.lastChild.title = `request ${data.request_id}`;
   const examples = $("#examples");
   if (examples) examples.remove();
   $("#messages").append(node);
@@ -171,6 +299,12 @@ document.querySelectorAll(".chip").forEach((chip) =>
   }),
 );
 
+$("#question").addEventListener("input", (e) => {
+  const t = e.target;
+  t.style.height = "auto";
+  t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
+});
+
 $("#question").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
@@ -192,6 +326,10 @@ $("#chat-form").addEventListener("submit", async (event) => {
 
   addMessage("user", question);
   $("#question").value = "";
+  const typing = el("div", { class: "msg bot typing", "aria-label": "Thinking" });
+  typing.append(el("span"), el("span"), el("span"));
+  $("#messages").append(typing);
+  typing.scrollIntoView({ behavior: "smooth", block: "end" });
   const button = $("#ask-btn");
   button.disabled = true;
   button.textContent = "Thinking…";
@@ -209,6 +347,7 @@ $("#chat-form").addEventListener("submit", async (event) => {
   } catch (e) {
     addMessage("error", e.message);
   } finally {
+    typing.remove();
     button.disabled = false;
     button.textContent = "Ask";
   }
