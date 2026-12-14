@@ -36,6 +36,21 @@ PROPOSE_FIX = {
 }
 
 
+MAP_CONTROL = {
+    "name": "map_control",
+    "description": (
+        "Look up NIST's published crosswalk for one SP 800-53 Rev. 5 control (e.g. AC-6 or "
+        "AC-2(1)): the CSF 2.0 subcategories and ISO/IEC 27001:2022 clauses and Annex A "
+        "controls it maps to. Returns a chunk ID to cite."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"control": {"type": "string", "description": "An SP 800-53 control ID"}},
+        "required": ["control"],
+    },
+}
+
+
 WEB_SEARCH = {
     "name": "web_search",
     "description": (
@@ -51,8 +66,12 @@ WEB_SEARCH = {
 }
 
 
-def tool_schemas(with_snapshot: bool, with_web: bool = False) -> list[dict]:
+def tool_schemas(
+    with_snapshot: bool, with_web: bool = False, with_crosswalk: bool = False
+) -> list[dict]:
     tools = [SEARCH_CONTROLS]
+    if with_crosswalk:
+        tools.append(MAP_CONTROL)
     if with_web:
         tools.append(WEB_SEARCH)
     if with_snapshot:

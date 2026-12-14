@@ -207,3 +207,12 @@ def test_eval_saves_answers_and_rejudges_them_when_only_the_metric_changed():
     assert "--answers-out data/eval/answers.jsonl" in script
     assert "--rejudge data/eval/answers-prev.jsonl" in script
     assert '"due: metric changed"*' in script
+
+
+def test_crosswalk_refresh_runs_before_the_eval_and_retries_at_most_daily():
+    raw = (ROOT / "deploy/systemd/cra-eval.service").read_text()
+    assert raw.index("--crosswalk-if-due") < raw.index("--if-due\n")
+    script = SCRIPT.read_text()
+    body = script[script.index("--crosswalk-if-due)") : script.index("--discover)")]
+    assert "-mtime -7" in body and "crosswalk.failed -mmin -1440" in body
+    assert "scripts/crosswalk.py" in body and "exit 0 ;;" in body

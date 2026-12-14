@@ -11,5 +11,6 @@ ExecStartPre=/bin/rm -f /opt/cra/data/eval/start-now
 ExecStartPre=/bin/bash /opt/cra/run-eval.sh --cleanup
 ExecStart=/bin/bash /opt/cra/run-eval.sh --reindex-if-requested
 ExecStart=/bin/bash /opt/cra/run-eval.sh --examples-if-due
+ExecStart=/bin/bash /opt/cra/run-eval.sh --crosswalk-if-due
 ExecStart=/bin/bash /opt/cra/run-eval.sh --if-due
 ExecStopPost=/bin/bash /opt/cra/run-eval.sh --cleanup

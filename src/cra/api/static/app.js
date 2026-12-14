@@ -150,6 +150,7 @@ function sourceName(id) {
       "rbi-itgrcap": "RBI IT Governance",
       "gcp-security": "Google Cloud security",
       doc: "Your document",
+      "nist-crosswalk": "NIST crosswalk",
     }[id] || id
   );
 }
@@ -189,6 +190,11 @@ function answerNode(data) {
       if (c.control_id) s.append(el("span", { class: "cite-ctl" }, c.control_id));
       d.append(s);
       d.append(quoteNode(c.quote, c.highlight));
+      const cw = c.source_id.startsWith("nist-800-53") && data.crosswalk?.[c.control_id];
+      if (cw) {
+        const node = crosswalkNode(cw);
+        if (node) d.append(node);
+      }
       if (c.url) d.append(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source ↗"));
       list.append(d);
     });
@@ -210,6 +216,20 @@ function renderAnswer(data) {
   node.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 
+// "Also maps to" line from NIST's published crosswalks (CSF 2.0, ISO/IEC 27001:2022).
+function crosswalkNode(entry) {
+  const parts = [];
+  if (entry.csf.length) parts.push(`CSF 2.0 ${entry.csf.join(", ")}`);
+  if (entry.iso.length) parts.push(`ISO 27001:2022 ${entry.iso.join(", ")}`);
+  if (!parts.length) return null;
+  const via = entry.via ? ` (via ${entry.via})` : "";
+  return el(
+    "div",
+    { class: "crosswalk", title: "From NIST's published mappings for SP 800-53 Rev. 5" },
+    `${entry.control}${via} maps to: ${parts.join(" · ")}`,
+  );
+}
+
 function renderFindings(data) {
   const tbody = $("#findings-table tbody");
   tbody.replaceChildren();
@@ -222,7 +242,12 @@ function renderFindings(data) {
     res.append(el("div", {}, f.resource));
     res.append(el("div", { class: "meta" }, f.detail));
     row.append(res);
-    row.append(el("td", {}, f.control_ids.join(", ")));
+    const ctl = el("td", {}, f.control_ids.join(", "));
+    for (const id of f.control_ids) {
+      const node = data.crosswalk?.[id] && crosswalkNode(data.crosswalk[id]);
+      if (node) ctl.append(node);
+    }
+    row.append(ctl);
     tbody.append(row);
 
     const fix = fixes.get(`${f.rule_id}|${f.resource}`);

@@ -94,6 +94,12 @@ make run                      # http://localhost:8000
 
 The audit works without an API key or an index: open the UI and click **Use demo snapshot**.
 
+### NIST crosswalks
+
+SP 800-53 Rev. 5 controls are mapped to CSF 2.0 subcategories and ISO/IEC 27001:2022 clauses and Annex A controls, using two NIST-published mappings: the CSF 2.0 informative references from the Cybersecurity and Privacy Reference Tool (only its SP 800-53 references are kept; the others come from other publishers) and NIST's 800-53 Rev. 5 to ISO/IEC 27001:2022 informative reference (OLIR workbook). NIST works are free to use; only identifiers are stored, no ISO text, and no PCI DSS or CIS mapping (those are licensed).
+
+The VM downloads them on first start and then weekly (`scripts/crosswalk.py`, run by `cra-eval.service`) into `data/crosswalk.json`; download URLs are found automatically: each run tries the URL that worked last time, then the known one, then links on NIST's index pages (NIST does move these files), and uses a file only if it parses into a full mapping. If none works, the previous file is kept, the owner gets an alert email, and it retries the next day. The agent's `map_control` tool returns a citable crosswalk entry, chat and audit responses carry a `crosswalk` block for the cited and flagged controls ("maps to" in the UI), and `GET /api/crosswalk/{control}` returns one entry. An enhancement without its own mapping uses its base control's (`via`).
+
 ### Audit input and rules
 
 **Upload snapshot** (and `POST /api/audit`) accepts any of:
@@ -146,7 +152,8 @@ With Docker: `mkdir -p data && sudo chown 10001:10001 data` (the container runs 
 | GET / POST | `/api/tokens` | `{"name": str}` (browser session only) | your tokens / the new token, shown once |
 | DELETE | `/api/tokens/{id}` | | 204 |
 | DELETE | `/api/docs/{id}` | | 204, or 404 if it is not yours |
-| POST | `/api/audit` | multipart `file` (needs access) or form `use_demo_snapshot=true` (public) | findings and fixes |
+| POST | `/api/audit` | multipart `file` (needs access) or form `use_demo_snapshot=true` (public) | findings, fixes, `crosswalk`, converted `snapshot` |
+| GET | `/api/crosswalk/{control}` | an SP 800-53 control ID | CSF 2.0 and ISO/IEC 27001:2022 mapping (404 if none) |
 
 Every response has an `X-Request-ID` header that matches the JSON log lines (the access log and the agent's per-step trace of tool calls, model calls, latency and token counts). `/api/chat` accepts an approved signed-in user (within the daily limit) or the owner's basic-auth credentials; with neither configured it answers 401 unless `ALLOW_ANONYMOUS=true`. `/healthz`, `/api/examples`, `/api/me` and the demo audit are open. The OpenAPI docs pages are disabled on the public server.
 
