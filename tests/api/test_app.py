@@ -237,3 +237,25 @@ def test_examples_carry_crosswalks_for_their_cited_nist_controls(tmp_path):
     )
     ex = _client(ready=False, data_dir=tmp_path).get("/api/examples").json()
     assert ex[0]["crosswalk"]["AC-6"]["csf"] == ["PR.AA-05"]
+
+
+def test_stats_give_the_intro_live_numbers(tmp_path):
+    (tmp_path / "crosswalk.json").write_text(
+        '{"controls": {"AC-6": {"csf": [], "iso": []}, "AC-2": {"csf": [], "iso": []}}}'
+    )
+    store = FakeStore(True)
+    store.source_counts = lambda: {
+        "nist-800-53r5": {"chunks": 2452, "with_control": 2400},
+        "pci-dss-v4": {"chunks": 764, "with_control": 700},
+    }
+    s = Settings(_env_file=None, allow_anonymous=True, data_dir=tmp_path)
+    c = TestClient(create_app(settings=s, store=store, agent_factory=lambda: FakeAgent()))
+    body = c.get("/api/stats").json()
+    assert body["chunks"] == 3216 and body["sources"]["pci-dss-v4"] == 764
+    assert body["rules"] == 22 and body["crosswalk_controls"] == 2
+    assert body["eval"]["recall_at_5"] > 0
+
+
+def test_stats_without_an_index():
+    body = _client(ready=False).get("/api/stats").json()
+    assert body["chunks"] == 0 and body["sources"] == {}
