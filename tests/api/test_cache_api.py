@@ -227,3 +227,23 @@ def test_usage_page_shows_index_build_progress(env, tmp_path):
     admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
     page = admin.get("/admin/usage").text
     assert "Index being rebuilt" in page and "300 of 764" in page
+
+
+def test_owner_can_start_a_reindex_now(env, tmp_path):
+    c, _, _, app = env
+    import json as _json
+
+    (tmp_path / "index").mkdir(exist_ok=True)
+    (tmp_path / "index" / "progress.json").write_text(
+        _json.dumps({"embedded": 5, "total": 9, "updated_at": "2026-12-14T00:00:00+00:00"})
+    )
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    assert "action='/admin/reindex'" in admin.get("/admin/usage").text
+    assert TestClient(app, base_url="https://rag.example").post("/admin/reindex").status_code in (
+        401,
+        403,
+    )
+    assert not (tmp_path / "raw" / "reindex-requested").exists()
+    r = admin.post("/admin/reindex")
+    assert r.status_code == 200, r.text
+    assert (tmp_path / "raw" / "reindex-requested").exists()

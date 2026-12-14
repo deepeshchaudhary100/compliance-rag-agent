@@ -392,6 +392,17 @@ def create_app(
             "when the reindex watcher is on), then the eval runs again.",
         }
 
+    @app.post("/admin/reindex", include_in_schema=False)
+    def reindex_now(request: Request, _: Annotated[None, Depends(require_admin)]):
+        """Owner starts the index rebuild now (e.g. right after the embedding quota
+        resets) instead of waiting for the hourly run; the eval follows when complete."""
+        access_routes.check_origin(settings, request)
+        raw = settings.raw_dir
+        raw.mkdir(parents=True, exist_ok=True)
+        (raw / "reindex-requested").touch()
+        log.info("reindex_requested")
+        return {"next": "The rebuild starts within a minute; the eval runs after it."}
+
     @app.get("/admin/usage", include_in_schema=False)
     def usage_page(_: Annotated[None, Depends(require_admin)]):
         import html
@@ -508,6 +519,9 @@ def create_app(
                 building = (
                     f"<p><b>Index being rebuilt</b>: {prog['embedded']} of {prog['total']} "
                     f"chunks embedded. {meanwhile}</p>"
+                    "<form method='post' action='/admin/reindex'><button type='submit'>"
+                    "Continue the rebuild now</button> (after the embedding quota resets, "
+                    "08:00 UTC)</form>"
                 )
         except (OSError, ValueError, KeyError, TypeError):
             pass
