@@ -2,12 +2,14 @@
 
 import json
 import re
+from collections.abc import Callable
 
 from cra.agent.agent import AgentAnswer
 from cra.llm.base import LLMClient, Message
 
 _MARKER = re.compile(r"\s?\[[^\[\]\s]+:[^\[\]\s]+:\d+\]")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_JSON = re.compile(r"\{.*\}", re.DOTALL)  # the judge's JSON, with or without prose/fences
 
 
 def recall_at_k(retrieved: list[str], expected: set[str], k: int) -> float:
@@ -45,20 +47,36 @@ def _claims(text: str) -> list[str]:
     return [s.strip() for s in _SENTENCE.split(plain) if len(s.strip()) > 3]
 
 
-def faithfulness(answer: AgentAnswer, judge: LLMClient) -> float:
-    """Share of answer sentences the judge marks as supported by the cited quotes."""
+def faithfulness(
+    answer: AgentAnswer, judge: LLMClient, chunk_text: Callable[[str], str] | None = None
+) -> float:
+    """Share of answer sentences the judge marks as supported by the cited passages.
+
+    chunk_text: full text of a cited chunk by id. The answer was written from whole
+    chunks, so the judge must see them too; without it, the citation's short quote."""
     claims = _claims(answer.text)
     if not claims or not answer.citations:
         return 0.0
+
+    def passage(c) -> str:
+        if chunk_text is not None:
+            try:
+                return chunk_text(c.chunk_id)
+            except (KeyError, OSError):
+                pass
+        return c.quote
+
     prompt = JUDGE_PROMPT.format(
-        passages="\n".join(f"- {c.quote}" for c in answer.citations),
+        passages="\n".join(f"- {passage(c)}" for c in answer.citations),
         claims="\n".join(f"{i}. {c}" for i, c in enumerate(claims, start=1)),
     )
     resp = judge.generate([Message("user", prompt)], tools=[])
-    raw = (resp.text or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+    found = _JSON.search(resp.text or "")
     try:
-        verdicts = json.loads(raw)["supported"]
+        verdicts = json.loads(found.group(0))["supported"] if found else None
     except (json.JSONDecodeError, KeyError, TypeError):
+        verdicts = None
+    if not isinstance(verdicts, list):
         return 0.0
     verdicts = [bool(v) for v in verdicts[: len(claims)]]
     return sum(verdicts) / len(claims)

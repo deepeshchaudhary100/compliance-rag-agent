@@ -168,7 +168,9 @@ def _score_one(agent: Agent, judge, row: dict) -> dict:
         else 0.0
     )
     try:
-        rec["faith"] = faithfulness(answer, judge)
+        store = getattr(retriever, "store", None)
+        lookup = (lambda cid: store.get(cid).text) if store is not None else None
+        rec["faith"] = faithfulness(answer, judge, chunk_text=lookup)
     except LLMUnavailable as exc:
         # The judge is out of quota: keep the run, report how many went unscored.
         rec["skipped"] = True
@@ -416,6 +418,8 @@ def main(argv: list[str] | None = None) -> int:
             "judge": None if args.offline else judge_label,
             "k": K,
             "dense_fallbacks": retriever.dense_fallbacks,
+            # 2: the faithfulness judge sees whole cited chunks (1: 300-character quotes)
+            "metric_version": 2,
         }
         Path(args.json_out).write_text(json.dumps({**meta, **NUMERIC}, indent=2) + "\n")
     tmp.cleanup()

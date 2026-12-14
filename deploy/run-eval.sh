@@ -32,6 +32,9 @@ data = json.load(open(path))
 if "dense_fallbacks" not in data:
     print("due: results predate fallback tracking, cannot prove a full search")
     sys.exit(0)
+if data.get("metric_version", 1) < 2:
+    print("due: faithfulness was judged on short quotes; the judge now sees whole chunks")
+    sys.exit(0)
 if data.get("dense_fallbacks"):
     print(f"due: last results fell back to BM25 {data['dense_fallbacks']} times")
     sys.exit(0)

@@ -86,7 +86,7 @@ def test_due_when_requested(tmp_path):
 
 
 def test_not_due_with_fresh_valid_results(tmp_path):
-    due, out = _due(tmp_path, {"dense_fallbacks": 0}, age_days=1)
+    due, out = _due(tmp_path, {"dense_fallbacks": 0, "metric_version": 2}, age_days=1)
     assert not due and "not due" in out
 
 
@@ -193,3 +193,10 @@ def test_eval_button_wakes_the_service_without_a_loop():
     assert "ExecStartPre=/bin/rm -f /opt/cra/data/eval/start-now" in svc
     ops = (ROOT / "deploy/ops.sh").read_text()
     assert "systemctl restart cra-reindex.path" in ops  # a changed path unit applies
+
+
+def test_due_when_results_predate_the_full_chunk_judge(tmp_path):
+    # Faithfulness scored against 300-character quotes is not comparable: rerun once.
+    due, out = _due(tmp_path, {"dense_fallbacks": 0})
+    assert due and "judge" in out
+    assert not _due(tmp_path, {"dense_fallbacks": 0, "metric_version": 2})[0]
