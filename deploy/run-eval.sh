@@ -128,7 +128,7 @@ touch data/eval/running
 trap 'rm -f /opt/cra/data/eval/running' EXIT
 set +e
 docker compose run --rm -T app python -m cra.eval.run --modes hybrid_rerank \
-  --judge-provider gemini --judge-model gemma-4-31b-it,gemini-3.1-flash-lite,gemini-3.5-flash-lite \
+  --judge-provider gemini --judge-model gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it \
   --checkpoint data/eval/checkpoint.jsonl \
   --out data/eval/results.md --json-out data/eval/results.json </dev/null
 rc=$?
