@@ -10,6 +10,7 @@ from cra.api.app import create_app
 from cra.config import Settings
 from cra.llm.base import LLMUnavailable
 
+DEMO_FINDINGS = 22  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
 DEMO = Path("samples/gcp_snapshot_demo.json").read_text()
 
 
@@ -85,14 +86,14 @@ def test_llm_unavailable_503():
 def test_audit_demo():
     r = _client(ready=False).post("/api/audit", data={"use_demo_snapshot": "true"})
     assert r.status_code == 200
-    assert len(r.json()["findings"]) == 5
-    assert len(r.json()["fixes"]) == 5
+    assert len(r.json()["findings"]) == DEMO_FINDINGS
+    assert len(r.json()["fixes"]) == DEMO_FINDINGS
 
 
 def test_audit_upload_ok():
     r = _client().post("/api/audit", files={"file": ("s.json", DEMO, "application/json")})
     assert r.status_code == 200
-    assert len(r.json()["findings"]) == 5
+    assert len(r.json()["findings"]) == DEMO_FINDINGS
 
 
 def test_bad_snapshot_400():
@@ -146,3 +147,21 @@ def test_basic_auth_only_prompts_browser_for_chat():
     assert r.status_code == 401
     assert r.headers.get("www-authenticate") == "Basic"
     assert "not configured" not in r.json()["detail"]
+
+
+def test_audit_accepts_terraform_show_json_and_returns_the_converted_snapshot():
+    tf = Path("samples/terraform_show_demo.json").read_text()
+    r = _client().post("/api/audit", files={"file": ("plan.json", tf, "application/json")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["project_id"] == "demo-tf"
+    assert body["snapshot"]["firewall_rules"][0]["name"] == "allow-ssh-anywhere"
+    assert "GCP-SQL-002" in {f["rule_id"] for f in body["findings"]}
+
+
+def test_audit_accepts_a_cloud_asset_export():
+    ndjson = Path("samples/gcp_asset_export_demo.jsonl").read_text()
+    r = _client().post(
+        "/api/audit", files={"file": ("assets.jsonl", ndjson, "application/x-ndjson")}
+    )
+    assert r.status_code == 200 and r.json()["project_id"] == "demo-assets"

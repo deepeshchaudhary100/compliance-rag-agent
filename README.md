@@ -14,7 +14,7 @@ Live demo: [rag.vexibit.com](https://rag.vexibit.com). The examples and the demo
 - **Cited answers.** Hybrid retrieval (BM25 + dense embeddings, fused with reciprocal rank fusion, then an ONNX reranker) over chunks that keep their control IDs, such as `AC-6` or `PCI 8.3.6`. The agent may only cite chunks it retrieved in the same request; anything else is stripped, and with no valid citation it answers "I don't know based on the indexed sources."
 - **Live web search.** For what the indexed standards cannot know (a new RBI circular, the latest PCI DSS version, a recent advisory), the agent can call `web_search`, a separate Gemini call grounded with Google Search. Gemini does not allow search grounding and function calling in one request. Web results come back with their URLs, are cited like any other chunk, and are treated as untrusted data. Turn it off with `WEB_SEARCH_ENABLED=false`.
 - **Multi-provider chat with failover.** Chat runs on Gemini or any OpenAI-compatible API (Groq by default, also OpenRouter, Cerebras or OpenAI) through one small adapter. When the primary is rate-limited or down, requests move to the fallback and the primary is skipped for a cooldown, so a used-up daily quota does not slow every request. Each trace records which model answered. Embeddings and web search stay on Gemini; if web search is unavailable the agent answers from the indexed sources.
-- **GCP audit.** Five deterministic rules (SSH or RDP open to `0.0.0.0/0`, public buckets, basic owner/editor roles, user-managed keys older than 90 days), each mapped to NIST and PCI controls.
+- **GCP audit.** 22 deterministic rules for IAM, firewall, network, VM, Cloud Storage, Cloud SQL and BigQuery settings, each mapped to NIST, PCI where it applies, and CIS GCP Foundation Benchmark v3.0.0 numbers. Reads `terraform show -json`, Cloud Asset Inventory exports or a snapshot JSON.
 - **Draft fixes.** A Terraform block per finding (for example, an IAP-only firewall rule or `public_access_prevention = "enforced"`), checked with `terraform fmt` in CI.
 - **Prompt-injection resistant audit.** Findings come from code, not the model, and are computed before the model runs. The model gets them as data; if its answer leaves any finding (rule and resource) out, the agent appends it, and uncited text that is not about the findings is replaced with "I don't know". The eval includes injection cases with instructions hidden in a bucket name, an IAM member and the question itself.
 
@@ -94,6 +94,43 @@ make run                      # http://localhost:8000
 
 The audit works without an API key or an index: open the UI and click **Use demo snapshot**.
 
+### Audit input and rules
+
+**Upload snapshot** (and `POST /api/audit`) accepts any of:
+
+- `terraform show -json` of a state, or of a plan (`terraform show -json plan.out`); child modules are read.
+- A Cloud Asset Inventory export: `gcloud asset export --content-type=resource` and `--content-type=iam-policy` (newline-delimited JSON; the two can be concatenated), or `gcloud asset list --format=json`.
+- This project's own snapshot JSON (`samples/gcp_snapshot_demo.json`).
+
+Exports are read as data only and converted to the snapshot form; the response's `snapshot` field shows what was read. Resource types without a rule are skipped. Uploads are limited to 2 MB, so export one project, or only the asset types below (`--asset-types=compute.googleapis.com/Firewall,…`).
+
+The rules are deterministic code; the model never decides a finding. Control IDs are NIST SP 800-53 r5, PCI DSS v4.0 where it applies, and the recommendation number in the CIS Google Cloud Platform Foundation Benchmark v3.0.0 (titles here are our own wording; the benchmark text is licensed by CIS and not included).
+
+| Rule | Checks | Severity | Controls |
+|---|---|---|---|
+| GCP-FW-001 | SSH open to the internet | high | SC-7, AC-17, PCI 1.3.1, CIS GCP 3.6 |
+| GCP-FW-002 | RDP open to the internet | high | SC-7, AC-17, PCI 1.3.1, CIS GCP 3.7 |
+| GCP-GCS-001 | Publicly readable bucket | high | AC-3, AC-6, PCI 7.2.1, CIS GCP 5.1 |
+| GCP-GCS-002 | Bucket without uniform bucket-level access | low | AC-3, CIS GCP 5.2 |
+| GCP-IAM-001 | Basic owner/editor role granted | medium | AC-6, PCI 7.2.2, CIS GCP 1.5 |
+| GCP-IAM-002 | User-managed key older than 90 days | medium | IA-5, PCI 8.3.9, CIS GCP 1.7 |
+| GCP-IAM-003 | Service account with an admin role | high | AC-6, PCI 7.2.2, CIS GCP 1.5 |
+| GCP-IAM-004 | Service Account User or Token Creator granted on the project | medium | AC-6, AC-5, CIS GCP 1.6 |
+| GCP-IAM-005 | Service account has user-managed keys | low | IA-5, CIS GCP 1.4 |
+| GCP-NET-001 | Default network exists | medium | SC-7, CM-7, CIS GCP 3.1 |
+| GCP-NET-002 | Subnet without VPC flow logs | low | AU-12, SI-4, PCI 10.2.1, CIS GCP 3.8 |
+| GCP-VM-001 | VM uses the default compute service account | medium | AC-6, CIS GCP 4.1 |
+| GCP-VM-002 | Default service account with full Cloud API access | high | AC-6, CIS GCP 4.2 |
+| GCP-VM-003 | Serial port access enabled | medium | AC-17, CIS GCP 4.5 |
+| GCP-VM-004 | IP forwarding enabled | medium | SC-7, CIS GCP 4.6 |
+| GCP-VM-005 | Shielded VM secure boot off | low | SI-7, CIS GCP 4.8 |
+| GCP-VM-006 | VM has a public IP address | medium | SC-7, PCI 1.4.1, CIS GCP 4.9 |
+| GCP-SQL-001 | Cloud SQL accepts connections without SSL | medium | SC-8, PCI 4.2.1, CIS GCP 6.4 |
+| GCP-SQL-002 | Cloud SQL authorizes the whole internet | high | SC-7, PCI 1.3.1, CIS GCP 6.5 |
+| GCP-SQL-003 | Cloud SQL has a public IP | medium | SC-7, CIS GCP 6.6 |
+| GCP-SQL-004 | Cloud SQL automated backups off | medium | CP-9, CIS GCP 6.7 |
+| GCP-BQ-001 | Publicly accessible BigQuery dataset | high | AC-3, PCI 7.2.1, CIS GCP 7.1 |
+
 With Docker: `mkdir -p data && sudo chown 10001:10001 data` (the container runs as uid 10001), `docker compose up -d`, then `docker compose run --rm app python scripts/fetch_corpus.py` and `docker compose run --rm app python scripts/ingest.py`. Deployment to an Oracle Cloud VM is in [`deploy/README.md`](deploy/README.md).
 
 ## API
@@ -131,7 +168,7 @@ No standard or regulation text is stored in this repository. `sources.yaml` list
 ## Limitations
 
 - The audit reads a snapshot, not a live GCP project; a live mode would build the same snapshot from Cloud Asset Inventory.
-- Five rules only. Control mappings should be reviewed by an assessor before any real use.
+- 22 rules covering part of the CIS GCP benchmark (no logging/monitoring, KMS, DNS, GKE or org-level checks yet). Control mappings should be reviewed by an assessor before any real use.
 - Free-tier rate limits apply per Google Cloud project (Gemini) and per account (Groq). With both keys set, chat fails over between them; the API returns 503 only when both are unavailable, or when query embeddings (Gemini only) are. Ingest sizes embedding batches by tokens and paces them under the free tier's per-minute token limit (`EMBED_TOKENS_PER_MINUTE`, default 25,000). It caches every batch, so a run stopped by the daily quota resumes where it left off.
 
 ## License

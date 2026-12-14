@@ -7,6 +7,7 @@ import pytest
 from cra.audit.rules import RULES, audit
 from cra.audit.snapshot import SnapshotError, load_snapshot
 
+DEMO_FINDINGS = 22  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
 DEMO = Path("samples/gcp_snapshot_demo.json")
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 
@@ -19,7 +20,7 @@ def _snap(**overrides):
 def test_demo_snapshot_findings():
     findings = audit(load_snapshot(DEMO), now=NOW)
     assert {f.rule_id for f in findings} == set(RULES)
-    assert len(findings) == 5
+    assert len(findings) == DEMO_FINDINGS
     assert {f.resource for f in findings} >= {"allow-ssh-anywhere", "demo-payments-statements"}
 
 
@@ -81,7 +82,9 @@ def test_young_key_not_flagged():
         "key_type": "USER_MANAGED",
         "valid_after": "2026-11-01T00:00:00Z",
     }
-    assert audit(_snap(service_account_keys=[key]), now=NOW) == []
+    assert "GCP-IAM-002" not in {
+        f.rule_id for f in audit(_snap(service_account_keys=[key]), now=NOW)
+    }
 
 
 def test_injection_text_does_not_change_findings():

@@ -926,12 +926,18 @@ def create_app(
         elif use_demo_snapshot:
             snapshot = _demo()
         else:
-            raise HTTPException(400, "Upload a snapshot JSON file or use the demo snapshot")
+            raise HTTPException(
+                400,
+                "Upload a snapshot: this app's JSON, terraform show -json output, or a Cloud "
+                "Asset export; or use the demo snapshot",
+            )
         findings = audit(snapshot)
         return {
             "project_id": snapshot.project_id,
             "findings": [f.model_dump() for f in findings],
             "fixes": [propose_fix(f, snapshot).model_dump() for f in findings],
+            # Terraform and Cloud Asset exports are converted; the chat sends this form back.
+            "snapshot": snapshot.model_dump(mode="json"),
         }
 
     @app.get("/")

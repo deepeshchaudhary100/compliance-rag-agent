@@ -27,6 +27,7 @@ class FirewallRule(BaseModel):
     allowed: list[Allowed] = []
     target_tags: list[str] = []
     description: str = ""
+    disabled: bool = False
 
 
 class IamBinding(BaseModel):
@@ -52,6 +53,47 @@ class ServiceAccountKey(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+class Network(BaseModel):
+    name: str
+    auto_create_subnetworks: bool = False
+
+
+class Subnetwork(BaseModel):
+    name: str
+    network: str = ""
+    flow_logs: bool = False
+
+
+class InstanceServiceAccount(BaseModel):
+    email: str
+    scopes: list[str] = []
+
+
+class Instance(BaseModel):
+    """A Compute Engine VM. Unknown settings default to the safe value: not reported."""
+
+    name: str
+    service_accounts: list[InstanceServiceAccount] = []
+    public_ip: bool = False
+    can_ip_forward: bool = False
+    serial_port_enabled: bool = False
+    shielded_secure_boot: bool = True
+    gke_node: bool = False  # GKE manages these VMs; the cluster's settings apply instead
+
+
+class SqlInstance(BaseModel):
+    name: str
+    public_ip: bool = False
+    authorized_networks: list[str] = []
+    require_ssl: bool = True
+    backups_enabled: bool = True
+
+
+class BigQueryDataset(BaseModel):
+    name: str
+    members: list[str] = []  # principals in the dataset's access list
+
+
 class Snapshot(BaseModel):
     # Unknown top-level keys (typos, camelCase exports) must not pass as a clean audit.
     model_config = ConfigDict(extra="forbid")
@@ -61,15 +103,43 @@ class Snapshot(BaseModel):
     project_iam: list[IamBinding] = []
     buckets: list[Bucket] = []
     service_account_keys: list[ServiceAccountKey] = []
+    networks: list[Network] = []
+    subnetworks: list[Subnetwork] = []
+    instances: list[Instance] = []
+    sql_instances: list[SqlInstance] = []
+    bigquery_datasets: list[BigQueryDataset] = []
 
 
 def load_snapshot(data: bytes | str | Path) -> Snapshot:
+    """Read this project's snapshot JSON, `terraform show -json` (state or plan) output, or a
+    Cloud Asset Inventory export (`gcloud asset export` NDJSON or `gcloud asset list` JSON)."""
+    from cra.audit import importers
+
     if isinstance(data, Path):
         data = data.read_text()
+    if isinstance(data, bytes):
+        try:
+            data = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise SnapshotError(f"Snapshot is not valid JSON: {exc}") from exc
     try:
         parsed = json.loads(data)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise SnapshotError(f"Snapshot is not valid JSON: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        try:
+            parsed = importers.parse_lines(data)  # NDJSON, as gcloud asset export writes it
+        except importers.ImportShapeError:
+            raise SnapshotError(f"Snapshot is not valid JSON: {exc}") from exc
+    kind = importers.detect(parsed)
+    if kind != "snapshot":
+        try:
+            parsed = (
+                importers.from_terraform(parsed)
+                if kind == "terraform"
+                else importers.from_assets(parsed if isinstance(parsed, list) else [parsed])
+            )
+        except (importers.ImportShapeError, ValueError, TypeError, AttributeError) as exc:
+            label = "terraform show -json output" if kind == "terraform" else "Cloud Asset export"
+            raise SnapshotError(f"Could not read the {label}: {exc}") from exc
     if not isinstance(parsed, dict):
         raise SnapshotError("Snapshot must be a JSON object")
     try:

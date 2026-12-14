@@ -45,7 +45,8 @@ def build_server(client: CraClient):
 
     @server.tool(
         description=(
-            "Audit a GCP configuration snapshot JSON file (path on this computer) for "
+            "Audit a GCP configuration file (path on this computer): this app's snapshot "
+            "JSON, `terraform show -json` output, or a `gcloud asset` export, for "
             "misconfigurations mapped to controls, with draft Terraform fixes. Leave the "
             "path empty to audit the built-in demo snapshot."
         ),

@@ -1,0 +1,201 @@
+{
+  "format_version": "1.0",
+  "terraform_version": "1.9.5",
+  "values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "google_compute_firewall.ssh",
+          "mode": "managed",
+          "type": "google_compute_firewall",
+          "name": "ssh",
+          "values": {
+            "name": "allow-ssh-anywhere",
+            "project": "demo-tf",
+            "direction": "INGRESS",
+            "source_ranges": [
+              "0.0.0.0/0"
+            ],
+            "allow": [
+              {
+                "protocol": "tcp",
+                "ports": [
+                  "22"
+                ]
+              }
+            ],
+            "target_tags": [
+              "bastion"
+            ],
+            "disabled": false,
+            "description": ""
+          }
+        },
+        {
+          "address": "google_project_iam_member.ci",
+          "mode": "managed",
+          "type": "google_project_iam_member",
+          "name": "ci",
+          "values": {
+            "project": "demo-tf",
+            "role": "roles/editor",
+            "member": "serviceAccount:ci@demo-tf.iam.gserviceaccount.com"
+          }
+        },
+        {
+          "address": "google_storage_bucket.reports",
+          "mode": "managed",
+          "type": "google_storage_bucket",
+          "name": "reports",
+          "values": {
+            "name": "demo-tf-reports",
+            "uniform_bucket_level_access": false,
+            "public_access_prevention": "inherited"
+          }
+        },
+        {
+          "address": "google_storage_bucket_iam_member.public",
+          "mode": "managed",
+          "type": "google_storage_bucket_iam_member",
+          "name": "public",
+          "values": {
+            "bucket": "b/demo-tf-reports",
+            "role": "roles/storage.objectViewer",
+            "member": "allUsers"
+          }
+        },
+        {
+          "address": "google_service_account_key.legacy",
+          "mode": "managed",
+          "type": "google_service_account_key",
+          "name": "legacy",
+          "values": {
+            "service_account_id": "projects/demo-tf/serviceAccounts/legacy@demo-tf.iam.gserviceaccount.com",
+            "valid_after": "2026-01-01T00:00:00Z"
+          }
+        },
+        {
+          "address": "data.google_project.this",
+          "mode": "data",
+          "type": "google_project",
+          "name": "this",
+          "values": {
+            "project_id": "demo-tf"
+          }
+        }
+      ],
+      "child_modules": [
+        {
+          "address": "module.net",
+          "resources": [
+            {
+              "address": "module.net.google_compute_network.default",
+              "mode": "managed",
+              "type": "google_compute_network",
+              "name": "default",
+              "values": {
+                "name": "default",
+                "auto_create_subnetworks": true
+              }
+            },
+            {
+              "address": "module.net.google_compute_subnetwork.data",
+              "mode": "managed",
+              "type": "google_compute_subnetwork",
+              "name": "data",
+              "values": {
+                "name": "data",
+                "network": "https://www.googleapis.com/compute/v1/projects/demo-tf/global/networks/prod",
+                "log_config": []
+              }
+            },
+            {
+              "address": "module.net.google_compute_instance.vm",
+              "mode": "managed",
+              "type": "google_compute_instance",
+              "name": "vm",
+              "values": {
+                "name": "legacy-vm",
+                "can_ip_forward": false,
+                "metadata": {
+                  "serial-port-enable": "true"
+                },
+                "service_account": [
+                  {
+                    "email": "123456789012-compute@developer.gserviceaccount.com",
+                    "scopes": [
+                      "https://www.googleapis.com/auth/cloud-platform"
+                    ]
+                  }
+                ],
+                "network_interface": [
+                  {
+                    "access_config": [
+                      {
+                        "nat_ip": "34.1.2.3"
+                      }
+                    ]
+                  }
+                ],
+                "shielded_instance_config": [
+                  {
+                    "enable_secure_boot": true
+                  }
+                ],
+                "labels": {}
+              }
+            },
+            {
+              "address": "module.net.google_sql_database_instance.db",
+              "mode": "managed",
+              "type": "google_sql_database_instance",
+              "name": "db",
+              "values": {
+                "name": "payments-db",
+                "settings": [
+                  {
+                    "ip_configuration": [
+                      {
+                        "ipv4_enabled": true,
+                        "authorized_networks": [
+                          {
+                            "value": "0.0.0.0/0"
+                          }
+                        ],
+                        "ssl_mode": "ALLOW_UNENCRYPTED_AND_ENCRYPTED"
+                      }
+                    ],
+                    "backup_configuration": [
+                      {
+                        "enabled": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "address": "module.net.google_bigquery_dataset.exports",
+              "mode": "managed",
+              "type": "google_bigquery_dataset",
+              "name": "exports",
+              "values": {
+                "dataset_id": "exports",
+                "access": [
+                  {
+                    "special_group": "allAuthenticatedUsers",
+                    "role": "READER"
+                  },
+                  {
+                    "group_by_email": "analysts@example.com",
+                    "role": "READER"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

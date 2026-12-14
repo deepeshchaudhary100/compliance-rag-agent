@@ -260,7 +260,9 @@ async function errorText(resp) {
 async function runAudit(formData) {
   const resp = await fetch("/api/audit", { method: "POST", body: formData });
   if (!resp.ok) throw new Error(await errorText(resp));
-  renderFindings(await resp.json());
+  const data = await resp.json();
+  renderFindings(data);
+  return data;
 }
 
 function setSnapshotLabel(text) {
@@ -295,8 +297,8 @@ $("#file-input").addEventListener("change", async (event) => {
   const fd = new FormData();
   fd.append("file", file);
   try {
-    await runAudit(fd);
-    state.snapshot = JSON.parse(await file.text());
+    // The server converts terraform show -json and Cloud Asset exports; chat uses its form.
+    state.snapshot = (await runAudit(fd)).snapshot;
     state.snapshotMode = "upload";
     setSnapshotLabel(`Uploaded: ${file.name}`);
   } catch (e) {
