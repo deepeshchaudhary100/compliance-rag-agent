@@ -243,7 +243,13 @@ sync_config() {
       rm -f "$tmp"; log "updated $dst"; continue
     fi
     [[ -f $dst ]] && cp -p "$dst" "$dst.prev"
-    install -m "$([[ $dst == /usr/local/bin/* ]] && echo 755 || echo 644)" "$tmp" "$dst"
+    if [[ $dst == "$APP_DIR/Caddyfile" && -f $dst ]]; then
+      # Caddy bind-mounts this single file: a new file (new inode) would stay invisible
+      # to the running container. Rewrite it in place instead.
+      cat "$tmp" >"$dst"
+    else
+      install -m "$([[ $dst == /usr/local/bin/* ]] && echo 755 || echo 644)" "$tmp" "$dst"
+    fi
     rm -f "$tmp"
     log "updated $dst"
     [[ $dst == /etc/systemd/system/* ]] && units=1
@@ -282,15 +288,35 @@ ensure_units() {
 }
 
 reload_caddy() {
-  [[ -f $STATE/caddy-changed ]] || return 0
   local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml")
+  [[ -f $APP_DIR/Caddyfile ]] || return 0
+  # A container started before an older sync replaced the file still sees the old one
+  # (single-file bind mount): recreate it once so it mounts the current file.
+  if "${c[@]}" ps --status running --services 2>/dev/null | grep -qx caddy &&
+    ! "${c[@]}" exec -T caddy cat /etc/caddy/Caddyfile </dev/null 2>/dev/null |
+      cmp -s - "$APP_DIR/Caddyfile"; then
+    log "Caddy is not using the current Caddyfile; recreating it"
+    if "${c[@]}" up -d --force-recreate caddy </dev/null; then
+      sleep 5
+      if "${c[@]}" ps --status running --services | grep -qx caddy; then
+        rm -f "$STATE/caddy-changed"; return 0
+      fi
+    fi
+    log "Caddy did not start with the new Caddyfile; restoring the previous one"
+    if [[ -f $APP_DIR/Caddyfile.prev ]]; then
+      cat "$APP_DIR/Caddyfile.prev" >"$APP_DIR/Caddyfile"
+      "${c[@]}" up -d --force-recreate caddy </dev/null || true
+    fi
+    rm -f "$STATE/caddy-changed"; return 0
+  fi
+  [[ -f $STATE/caddy-changed ]] || return 0
   if "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null; then
     log "Caddy reloaded with the new Caddyfile"
   else
     log "new Caddyfile failed to load; restoring the previous one"
     if [[ -f $APP_DIR/Caddyfile.prev ]]; then
-      cp "$APP_DIR/Caddyfile.prev" "$APP_DIR/Caddyfile"
-      "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
+      cat "$APP_DIR/Caddyfile.prev" >"$APP_DIR/Caddyfile"
+      "${c[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null || true
     fi
   fi
   rm -f "$STATE/caddy-changed"

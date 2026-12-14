@@ -158,3 +158,73 @@ def test_sync_cert_imports_then_updates_only_when_changed(env):
     run("sync-cert")
     updated = json.loads((store / ".cert-update.json").read_text())
     assert "name" not in updated and "LEAFX" in updated["certificatePem"].replace("\n", "")
+
+
+# The caddy container's single-file bind mount, modelled with a hard link: it keeps the
+# inode it was created with, like Docker does.
+FAKE_COMPOSE = r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE_OS/.docker-calls"
+case "$*" in
+  *"ps --status running --services"*) echo app; echo caddy ;;
+  *"up -d --force-recreate caddy"*) ln -f "$APP_DIR/Caddyfile" "$FAKE_OS/.mounted" ;;
+  *"exec -T caddy cat /etc/caddy/Caddyfile"*) cat "$FAKE_OS/.mounted" ;;
+  *"caddy reload"*) [[ -f "$FAKE_OS/.bad" ]] && exit 1; exit 0 ;;
+  *) exit 0 ;;
+esac
+"""
+
+
+@pytest.fixture
+def caddy(env, tmp_path):
+    run, app, store = env
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(FAKE_COMPOSE)
+    (app / "docker-compose.yml").write_text("services: {}\n")
+    (app / "Caddyfile").write_text("old\n")
+    os.link(app / "Caddyfile", store / ".mounted")  # container started with this file
+    return run, app, store
+
+
+def test_a_container_holding_a_replaced_caddyfile_is_recreated(caddy):
+    run, app, store = caddy
+    new = app / "Caddyfile.new"
+    new.write_text("new\n")
+    new.replace(app / "Caddyfile")  # what `install` did: a new inode
+    assert (store / ".mounted").read_text() == "old\n"
+    r = run("reload-caddy")
+    assert "recreating" in r.stdout + r.stderr
+    assert (store / ".mounted").read_text() == "new\n"
+    # in step now: the next run does nothing
+    calls = (store / ".docker-calls").read_text()
+    run("reload-caddy")
+    assert (store / ".docker-calls").read_text().count("force-recreate") == calls.count(
+        "force-recreate"
+    )
+
+
+def test_an_in_place_change_is_reloaded_without_a_restart(caddy, tmp_path):
+    run, app, store = caddy
+    (app / "Caddyfile").write_text("new\n")  # same inode, as sync-config now writes it
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "caddy-changed").touch()
+    run("reload-caddy")
+    calls = (store / ".docker-calls").read_text()
+    assert "caddy reload" in calls and "force-recreate" not in calls
+
+
+def test_a_failed_reload_restores_the_previous_caddyfile_in_place(caddy, tmp_path):
+    run, app, store = caddy
+    (app / "Caddyfile.prev").write_text("old\n")
+    (app / "Caddyfile").write_text("broken\n")
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "caddy-changed").touch()
+    (store / ".bad").touch()
+    run("reload-caddy")
+    assert (app / "Caddyfile").read_text() == "old\n"
+    assert (store / ".mounted").read_text() == "old\n"  # same inode: the container sees it
+
+
+def test_sync_writes_the_caddyfile_in_place():
+    body = SCRIPT.read_text()
+    sync = body[body.index("sync_config() {") : body.index("ensure_units() {")]
+    assert 'cat "$tmp" >"$dst"' in sync and '"$APP_DIR/Caddyfile" && -f $dst' in sync
