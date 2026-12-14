@@ -1,11 +1,13 @@
 """Hybrid retrieval: BM25 + dense, fused with reciprocal rank fusion, optional rerank."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, Protocol
 
 from cra.corpus.models import Chunk
 from cra.index.store import IndexStore
 from cra.logging import get_logger
+from cra.retrieval.tuning import Tuning, load_tuning
 
 Mode = Literal["dense", "hybrid", "hybrid_rerank"]
 POOL = 20
@@ -47,15 +49,29 @@ class FlashrankReranker:
 
 
 class HybridRetriever:
-    def __init__(self, store: IndexStore, reranker: Reranker | None = None):
+    def __init__(
+        self,
+        store: IndexStore,
+        reranker: Reranker | None = None,
+        tuning_file: Path | None = None,
+        tuning: Tuning | None = None,
+    ):
         self.store = store
         self.reranker = reranker
+        # tuning: fixed settings (the self-test trying one); tuning_file: the adopted ones.
+        self._fixed = tuning
+        self._tuning_file = tuning_file
         # Searches answered by BM25 alone because embedding failed (an eval reports this).
         self.dense_fallbacks = 0
 
+    def tuning(self) -> Tuning:
+        return self._fixed or load_tuning(self._tuning_file)
+
     def search(self, query: str, k: int = 5, mode: Mode = "hybrid_rerank") -> list[Hit]:
+        t = self.tuning()
+        pool = t.pool
         try:
-            dense = self.store.dense_search(query, POOL)
+            dense = self.store.dense_search(query, pool)
         except Exception as exc:  # embedding quota or outage: keyword search still answers
             self.dense_fallbacks += 1
             log.warning("dense_search_unavailable", fallback="bm25", error=str(exc)[:200])
@@ -64,7 +80,8 @@ class HybridRetriever:
             return [Hit(self.store.get(cid), s) for cid, s in dense[:k]]
 
         fused = rrf_fuse(
-            [[cid for cid, _ in dense], [cid for cid, _ in self.store.bm25_search(query, POOL)]]
+            [[cid for cid, _ in dense], [cid for cid, _ in self.store.bm25_search(query, pool)]],
+            k=t.rrf_k,
         )
         if mode == "hybrid_rerank" and self.reranker is None:
             log.warning("reranker_unavailable", fallback="hybrid")
@@ -72,6 +89,6 @@ class HybridRetriever:
         if mode == "hybrid":
             return [Hit(self.store.get(cid), s) for cid, s in fused[:k]]
 
-        candidates = [self.store.get(cid) for cid, _ in fused[:POOL]]
+        candidates = [self.store.get(cid) for cid, _ in fused[:pool]]
         reranked = self.reranker.rerank(query, candidates)
         return [Hit(c, s) for c, s in reranked[:k]]

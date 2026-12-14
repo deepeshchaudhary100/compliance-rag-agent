@@ -262,6 +262,11 @@ class IndexStore:
             row["with_control"] += bool(c.control_id)
         return out
 
+    def chunks(self) -> list[Chunk]:
+        """Every indexed chunk (the self-test samples from these)."""
+        self._load()
+        return list(self._chunks.values())
+
     def get(self, chunk_id: str) -> Chunk:
         self._load()
         return self._chunks[chunk_id]
