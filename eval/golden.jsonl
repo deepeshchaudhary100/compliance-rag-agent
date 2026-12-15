@@ -48,3 +48,36 @@
 {"id": "q48", "question": "What does NPCI say about how members may use UPI APIs such as list account and balance enquiry?", "expected_controls": [], "expected_source": "npci-upi", "answerable": true}
 {"id": "q49", "question": "What is the role of the NETC mapper and the issuer bank in a FASTag toll transaction?", "expected_controls": [], "expected_source": "netc-fastag", "answerable": true}
 {"id": "q50", "question": "What must an issuer do when onboarding a FASTag customer or re-doing Know Your Vehicle?", "expected_controls": [], "expected_source": "netc-fastag", "answerable": true}
+{"id": "q51", "question": "How should workload identities and human access be managed on AWS according to the Well-Architected security pillar?", "expected_controls": [], "expected_source": "aws-security", "answerable": true}
+{"id": "q52", "question": "What does AWS recommend for protecting data in transit and at rest in a workload?", "expected_controls": [], "expected_source": "aws-security", "answerable": true}
+{"id": "q53", "question": "What security best practices does AWS give for Amazon API Gateway, such as least privilege and logging?", "expected_controls": [], "expected_source": "aws-security", "answerable": true}
+{"id": "q54", "question": "What are the security domains of the Microsoft cloud security benchmark?", "expected_controls": [], "expected_source": "azure-mcsb", "answerable": true}
+{"id": "q55", "question": "What does the Microsoft cloud security benchmark say about privileged access?", "expected_controls": [], "expected_source": "azure-mcsb", "answerable": true}
+{"id": "q56", "question": "What does Microsoft Sentinel do as a SIEM for collecting data, detecting threats and responding to incidents?", "expected_controls": [], "expected_source": "siem-sentinel", "answerable": true}
+{"id": "q57", "question": "How should microservice boundaries be identified when designing a microservices architecture?", "expected_controls": [], "expected_source": "microservices-design", "answerable": true}
+{"id": "q58", "question": "What is the circuit breaker pattern and when should a service use it?", "expected_controls": [], "expected_source": "microservices-design", "answerable": true}
+{"id": "q59", "question": "How does queue-based load leveling help services handle bursts of requests?", "expected_controls": [], "expected_source": "microservices-design", "answerable": true}
+{"id": "q60", "question": "What are the Privileged, Baseline and Restricted Pod Security Standards in Kubernetes?", "expected_controls": [], "expected_source": "k8s-security", "answerable": true}
+{"id": "q61", "question": "What items does the Kubernetes security checklist cover for authentication, authorization and network security?", "expected_controls": [], "expected_source": "k8s-security", "answerable": true}
+{"id": "q62", "question": "How do Kubernetes service accounts work and how should their tokens be handled?", "expected_controls": [], "expected_source": "k8s-security", "answerable": true}
+{"id": "q63", "question": "What are security context constraints in OpenShift and how are they assigned to pods?", "expected_controls": [], "expected_source": "openshift-scc", "answerable": true}
+{"id": "q64", "question": "How do you keep secrets out of Terraform state and plan files?", "expected_controls": [], "expected_source": "terraform-sensitive", "answerable": true}
+{"id": "q65", "question": "What do ephemeral values and write-only arguments do in Terraform?", "expected_controls": [], "expected_source": "terraform-sensitive", "answerable": true}
+{"id": "q66", "question": "How can software supply chain security be integrated into DevSecOps CI/CD pipelines?", "expected_controls": [], "expected_source": "nist-800-204d", "answerable": true}
+{"id": "q67", "question": "What does NIST recommend for securing build artifacts and attestations in a CI/CD pipeline?", "expected_controls": [], "expected_source": "nist-800-204d", "answerable": true}
+{"id": "q68", "question": "What is trunk-based development and why does DORA link it to delivery performance?", "expected_controls": [], "expected_source": "dora-capabilities", "answerable": true}
+{"id": "q69", "question": "What does DORA say about deployment automation and continuous delivery?", "expected_controls": [], "expected_source": "dora-capabilities", "answerable": true}
+{"id": "q70", "question": "What does DORA mean by monitoring and observability as a capability?", "expected_controls": [], "expected_source": "dora-capabilities", "answerable": true}
+{"id": "q71", "question": "What is Broken Object Level Authorization in the OWASP API Security Top 10?", "expected_controls": [], "expected_source": "owasp-api-top10", "answerable": true}
+{"id": "q72", "question": "How can an API prevent unrestricted resource consumption?", "expected_controls": [], "expected_source": "owasp-api-top10", "answerable": true}
+{"id": "q73", "question": "How does server side request forgery affect APIs and how is it prevented?", "expected_controls": [], "expected_source": "owasp-api-top10", "answerable": true}
+{"id": "q74", "question": "What is prompt injection in LLM applications and how can it be mitigated?", "expected_controls": [], "expected_source": "owasp-llm-top10", "answerable": true}
+{"id": "q75", "question": "What risks does excessive agency create for LLM agents?", "expected_controls": [], "expected_source": "owasp-llm-top10", "answerable": true}
+{"id": "q76", "question": "What are vector and embedding weaknesses in retrieval augmented generation systems?", "expected_controls": [], "expected_source": "owasp-llm-top10", "answerable": true}
+{"id": "q77", "question": "What are the four functions of the NIST AI Risk Management Framework?", "expected_controls": [], "expected_source": "nist-ai-rmf", "answerable": true}
+{"id": "q78", "question": "What characteristics make an AI system trustworthy according to NIST AI RMF?", "expected_controls": [], "expected_source": "nist-ai-rmf", "answerable": true}
+{"id": "q79", "question": "What are the MLOps maturity levels 0, 1 and 2 described by Google Cloud?", "expected_controls": [], "expected_source": "mlops-gcp", "answerable": true}
+{"id": "q80", "question": "Why does continuous training matter in an ML pipeline and what triggers retraining?", "expected_controls": [], "expected_source": "mlops-gcp", "answerable": true}
+{"id": "q81", "question": "What is the Transformer Engine and FP8 support in the NVIDIA H100 Hopper GPU?", "expected_controls": [], "expected_source": "nvidia-ai-infra", "answerable": true}
+{"id": "q82", "question": "What does the NVIDIA GPU Operator manage on Kubernetes nodes?", "expected_controls": [], "expected_source": "nvidia-ai-infra", "answerable": true}
+{"id": "q83", "question": "What does RBI allow for gift PPIs, such as the maximum value and whether they can be reloaded?", "expected_controls": [], "expected_source": "rbi-ppi", "answerable": true}

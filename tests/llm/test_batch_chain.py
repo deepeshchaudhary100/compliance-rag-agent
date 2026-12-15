@@ -1,4 +1,5 @@
-"""Showcase jobs (eval, public examples) use the strong Gemini models; user chat does not."""
+"""Every free model is used: user chat and the batch jobs (eval, examples) share one
+best-first chain, so no model's daily quota sits idle."""
 
 import re
 from pathlib import Path
@@ -29,25 +30,18 @@ def _chain(name):
     return re.search(r"\$\{" + name + r":-([^}]+)\}", text).group(1).split(",")
 
 
-def test_chat_starts_on_groq_and_keeps_the_strong_gemini_models_for_batch_jobs():
+def test_chat_and_batch_use_every_model_strong_gemini_first():
     chat, batch = _chain("MODEL_CHAIN"), _chain("BATCH_MODEL_CHAIN")
     assert len(batch) == 10
     # retired: 404 'no longer available to new users'
     assert "gemini:gemini-2.5-flash-lite" not in batch
-    strong = {
-        "gemini:gemini-4-hydrogen",
-        "gemini:gemini-3.8-flash",
-        "gemini:gemini-3.6-flash",
-        "gemini:gemini-3-flash-preview",
-    }
-    assert chat[0].startswith("groq:")
-    assert not strong & set(chat)
     assert batch[:4] == [
         "gemini:gemini-4-hydrogen",
         "gemini:gemini-3.8-flash",
         "gemini:gemini-3.6-flash",
         "gemini:gemini-3-flash-preview",
     ]
+    assert chat == batch  # no model is held back from chat
 
 
 def test_for_eval_uses_the_eval_chain():
@@ -63,12 +57,9 @@ def test_for_eval_uses_the_eval_chain():
     ]
 
 
-def test_user_chat_is_groq_then_only_gemma():
-    # The Gemini models' quota is kept for the eval and the public examples; Gemma, the
-    # weakest with the biggest quota (14,400/day), is chat's last resort.
-    chat = _chain("MODEL_CHAIN")
-    assert all(e.startswith("groq:") for e in chat[:-1])
-    assert chat[-1] == "gemini:gemma-4-31b-it"
+def test_gemma_with_the_biggest_quota_is_the_last_resort():
+    # Gemma (14,400/day, no tools) answers when every other model is out for the day.
+    assert _chain("MODEL_CHAIN")[-1] == "gemini:gemma-4-31b-it"
 
 
 def test_eval_uses_every_model_strong_gemini_first():

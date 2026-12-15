@@ -46,8 +46,8 @@ def test_faithfulness_tolerates_code_fence():
 
 def test_golden_file_shape():
     rows = [json.loads(line) for line in Path("eval/golden.jsonl").read_text().splitlines()]
-    assert len(rows) == 50
-    assert len({r["id"] for r in rows}) == 50
+    assert len(rows) == 83
+    assert len({r["id"] for r in rows}) == 83
     assert sum(1 for r in rows if not r["answerable"]) == 3
     by_source = {}
     for r in rows:
@@ -57,12 +57,26 @@ def test_golden_file_shape():
         "pci-dss-v4": 10,
         "rbi-itgrcap": 8,
         "gcp-security": 4,
-        "rbi-ppi": 2,
+        "rbi-ppi": 3,
         "rbi-pa": 2,
         "rbi-dpsc": 1,
         "rbi-pso-cyber": 1,
         "npci-upi": 2,
         "netc-fastag": 2,
+        "aws-security": 3,
+        "azure-mcsb": 2,
+        "siem-sentinel": 1,
+        "microservices-design": 3,
+        "k8s-security": 3,
+        "openshift-scc": 1,
+        "terraform-sensitive": 2,
+        "nist-800-204d": 2,
+        "dora-capabilities": 3,
+        "owasp-api-top10": 3,
+        "owasp-llm-top10": 3,
+        "nist-ai-rmf": 2,
+        "mlops-gcp": 2,
+        "nvidia-ai-infra": 2,
         "none": 3,
     }
     from cra.corpus.models import load_sources

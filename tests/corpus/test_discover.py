@@ -215,3 +215,51 @@ def test_discovery_units_and_files_reach_the_vm():
     assert "publishers.yaml ." in (root / "Dockerfile").read_text()
     assert "publishers" in (root / ".github/workflows/ci.yml").read_text()
     assert "--discover)" in (root / "deploy/run-eval.sh").read_text()
+
+
+def test_a_document_moved_to_a_new_host_updates_the_old_entry(tmp_path):
+    import yaml
+
+    from cra.corpus.discover import AUTO_SOURCES, moved_from
+
+    old = "https://cloud.google.com/iam/docs/x-security"
+    new = "https://docs.cloud.google.com/iam/docs/x-security"
+    assert moved_from(new) == old and moved_from(old) is None
+    (tmp_path / AUTO_SOURCES).write_text(
+        yaml.safe_dump(
+            {
+                "sources": [
+                    {
+                        "id": "gcp-x-security",
+                        "name": "x",
+                        "url": old,
+                        "licence": "cc",
+                        "fetch": "auto",
+                        "id_pattern": "",
+                    }
+                ]
+            }
+        )
+    )
+    seed = "https://docs.cloud.google.com/iam/docs/start"
+    pub = Publisher(
+        id="gcp",
+        name="GCP",
+        domains=["docs.cloud.google.com"],
+        licence="open",
+        crawl={
+            "seeds": [seed],
+            "documents": r"^https://docs\.cloud\.google\.com/iam/docs/x-.*$",
+            "depth": 0,
+        },
+    )
+    pages = {
+        "https://docs.cloud.google.com/robots.txt": (200, {}, b""),
+        seed: (200, {}, f'<a href="{new}">x</a>'.encode()),
+        new: (200, {}, b"<html><body>updated page</body></html>"),
+    }
+    d = Discoverer(tmp_path, lambda u: pages.get(u, (404, {}, b"")), sleep=lambda s: None)
+    report = d.run([pub], known=[])
+    assert report["publishers"]["gcp"]["new"] == 0 and report["publishers"]["gcp"]["updated"] == 1
+    auto = yaml.safe_load((tmp_path / AUTO_SOURCES).read_text())["sources"]
+    assert [(a["id"], a["url"]) for a in auto] == [("gcp-x-security", new)]

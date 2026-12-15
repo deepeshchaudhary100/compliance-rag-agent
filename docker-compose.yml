@@ -13,11 +13,12 @@ services:
       # Free-tier requests/day per model (each has its own quota): hydrogen, 3.8, 3.6 and
       # 3 flash 20 each; groq models 1,000 each (8K tokens/min); 3.5 and 3.1 flash-lite 500
       # each; gemma-4-31b 14,400 (no tools). One answer is 3-6 calls.
-      # User chat: Groq, then Gemma as the last resort (weakest, 14,400/day). The Gemini
-      # models' quota is kept for the eval and the public examples (search embeddings
-      # still use Gemini embedding).
+      # User chat uses every model too, best first: each answers until its free daily quota
+      # is used up (429), then sits out until the reset and the next one answers. No model
+      # stays idle while another is spent. Free tier only: the Gemini key's Google project has
+      # no billing account, so a used-up quota returns 429, never a charge.
       MODEL_CHAIN: >-
-        ${MODEL_CHAIN:-groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}
+        ${MODEL_CHAIN:-gemini:gemini-4-hydrogen,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,gemini:gemini-3-flash-preview,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-20b,gemini:gemma-4-31b-it}
       # While an eval runs or is paused, user chat uses only this model, so every other
       # model's quota goes to the eval.
       EVAL_RESERVE_MODEL: ${EVAL_RESERVE_MODEL:-gemini:gemma-4-31b-it}
