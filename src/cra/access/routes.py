@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from slowapi.util import get_remote_address
 
@@ -321,6 +321,9 @@ def install(
         )
         return {**vars(info), "token": token}
 
+    # POST alias: the OCI WAF's recommended rules allow only GET, HEAD, POST and OPTIONS,
+    # so the website's DELETE was refused before it reached the app.
+    @app.post("/api/tokens/{token_id}/revoke", status_code=204)
     @app.delete("/api/tokens/{token_id}", status_code=204)
     def revoke_token(request: Request, token_id: int):
         user = session_owner(request)
@@ -329,7 +332,7 @@ def install(
         get_access().log(
             f"user:{user.id}", "token_revoke", str(token_id), get_remote_address(request)
         )
-        return HTMLResponse(status_code=204)
+        return Response(status_code=204)
 
     @app.get("/api/me")
     def me(request: Request):

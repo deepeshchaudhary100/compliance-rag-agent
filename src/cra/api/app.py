@@ -1052,6 +1052,9 @@ def create_app(
         get_access().log(f"user:{uid}", "doc_upload", f"{doc.id}:{doc.name}")
         return vars(doc)
 
+    # POST alias: the OCI WAF's recommended rules allow only GET, HEAD, POST and OPTIONS,
+    # so a browser DELETE never reaches the app behind the load balancer.
+    @app.post("/api/docs/{doc_id}/delete", status_code=204)
     @app.delete("/api/docs/{doc_id}", status_code=204)
     def delete_doc(
         request: Request, doc_id: int, who: Annotated[access_routes.Caller, Depends(caller)]
