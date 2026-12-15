@@ -19,9 +19,13 @@ def test_base_and_mcp_installs_carry_no_server_packages():
     assert SERVER_ONLY <= server
 
 
-def test_image_and_ci_install_the_server_extra():
-    assert "--extra server" in (ROOT / "Dockerfile").read_text()
-    assert ".[server,dev]" in (ROOT / ".github/workflows/ci.yml").read_text()
+def test_image_and_ci_install_the_server_extra_from_the_lock():
+    docker = (ROOT / "Dockerfile").read_text()
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "--extra server" in docker and "--frozen" in docker and "--require-hashes" in docker
+    assert "--extra server --extra dev" in ci and "--frozen" in ci
+    assert "uv lock --check" in ci  # a pyproject.toml change without a new lock fails CI
+    assert (ROOT / "uv.lock").exists()
 
 
 def test_mcp_client_imports_only_light_modules():

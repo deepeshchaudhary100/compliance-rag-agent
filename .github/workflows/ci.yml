@@ -29,14 +29,17 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           enable-cache: true
-          cache-dependency-glob: pyproject.toml
+          cache-dependency-glob: uv.lock
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
-      - name: Install
+      - name: Install (exact versions from uv.lock)
         run: |
+          uv lock --check  # uv.lock must match pyproject.toml
           uv venv -p 3.12 .venv
-          uv pip install -p .venv -e ".[server,dev]"
+          uv export --frozen --extra server --extra dev --no-emit-project -o /tmp/locked.txt
+          uv pip install -p .venv --require-hashes -r /tmp/locked.txt
+          uv pip install -p .venv --no-deps -e .
       - name: Lint
         run: .venv/bin/ruff check src tests scripts && .venv/bin/ruff format --check src tests scripts
       - name: Unit tests (includes terraform fmt check of generated fixes)
