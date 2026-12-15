@@ -351,14 +351,37 @@ reload_caddy() {
   rm -f "$STATE/caddy-changed"
 }
 
+# Digest of the image a pull would fetch, read from the registry without downloading it
+# (public ghcr.io images: anonymous token). Empty when it cannot be read.
+remote_digest() {
+  local ref=$1 repo tag token
+  [[ $ref == ghcr.io/*:* ]] || return 0
+  repo=${ref#ghcr.io/}; tag=${repo##*:}; repo=${repo%:*}
+  token=$("$CURL" -fsS --max-time 10 "https://ghcr.io/token?scope=repository:$repo:pull" 2>/dev/null |
+    sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p') || return 0
+  [[ -n $token ]] || return 0
+  "$CURL" -fsSI --max-time 10 -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+    "https://ghcr.io/v2/$repo/manifests/$tag" 2>/dev/null |
+    tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p' | head -n1 || true
+}
+
 # Pull the app image; a new one that is not healthy within ~3 min is rolled back to the
 # previous image and remembered, so later runs do not try it again (a fixed build gets a
-# new image ID and goes through).
+# new image ID and goes through). The registry digest of a bad image is remembered too:
+# without it every 5-minute run downloaded the same broken image again (and the prune
+# after it deleted it again) until a fixed build was pushed.
 update() {
-  local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml") img prev new cid status i
+  local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml") img prev new cid status i digest
   mkdir -p "$STATE"
   img=$("${c[@]}" config --images app | head -n1)
   prev=$("$DOCKER" image inspect -f '{{.Id}}' "$img" 2>/dev/null || true)
+  digest=$(remote_digest "$img")
+  if [[ -n $digest ]] && grep -qxF "$digest" "$STATE/bad-digests" 2>/dev/null; then
+    log "skipping $digest: it failed its health check before (not downloaded again)"
+    "${c[@]}" up -d --remove-orphans
+    return 0
+  fi
   "${c[@]}" pull --quiet app
   new=$("$DOCKER" image inspect -f '{{.Id}}' "$img")
   if [[ $new != "$prev" ]] && grep -qxF "$new" "$STATE/bad-images" 2>/dev/null; then
@@ -377,6 +400,7 @@ update() {
   done
   log "new image $new not healthy ($status): rolling back to $prev"
   echo "$new" >> "$STATE/bad-images"
+  [[ -n $digest ]] && echo "$digest" >> "$STATE/bad-digests"
   if [[ -n $prev ]]; then
     "$DOCKER" tag "$prev" "$img"
     "${c[@]}" up -d --force-recreate app
