@@ -2,11 +2,15 @@
 
 # --- build: resolve dependencies into a virtualenv and fetch the reranker model ---
 FROM python:3.12-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
-COPY pyproject.toml ./
-RUN uv venv /opt/venv && uv pip install --python /opt/venv/bin/python --no-cache -r pyproject.toml --extra server
+# Exact versions and hashes from uv.lock (the same set CI tests): a new release upstream
+# cannot change the image until the lock is updated in a reviewed PR.
+COPY pyproject.toml uv.lock ./
+RUN uv export --frozen --no-dev --extra server --no-emit-project -o /tmp/requirements.txt \
+ && uv venv /opt/venv \
+ && uv pip install --python /opt/venv/bin/python --no-cache --require-hashes -r /tmp/requirements.txt
 RUN /opt/venv/bin/python -c "from flashrank import Ranker; [Ranker(model_name=m, cache_dir='/app/models') for m in ('ms-marco-MiniLM-L-12-v2', 'ms-marco-TinyBERT-L-2-v2')]"
 
 # --- runtime: no build tools, non-root, read-only friendly ---
