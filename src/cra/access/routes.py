@@ -379,7 +379,10 @@ def install(
         access.log(
             f"user:{user.id}", "access_requested", f"request:{rid}", get_remote_address(request)
         )
-        notify_owner(request, user, rid, body)
+        if access.count_log("access_requested", today()) <= settings.access_request_emails_per_day:
+            notify_owner(request, user, rid, body)
+        else:
+            access.log("system", "owner_email_skipped", f"request:{rid}")
         return {"status": "pending"}
 
     # --- owner decisions --------------------------------------------------

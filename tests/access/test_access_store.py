@@ -138,3 +138,41 @@ def test_token_limit_per_user(tmp_path):
         s.create_token(u.id, f"t{i}")
     with pytest.raises(ValueError, match="tokens"):
         s.create_token(u.id, "one more")
+
+
+def test_reserve_usage_never_goes_past_the_limit_under_parallel_requests(db):
+    from concurrent.futures import ThreadPoolExecutor
+
+    u = _user(db)
+    day = date(2026, 12, 15)
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        got = list(pool.map(lambda _: db.reserve_usage(u.id, day, 3), range(20)))
+    assert got.count(True) == 3
+    assert db.used_today(u.id, day) == 3
+    db.release_usage(u.id, day)  # an answer that failed gives its question back
+    assert db.used_today(u.id, day) == 2
+    assert db.reserve_usage(u.id, day, 3) is True
+    assert db.reserve_usage(u.id, day, 3) is False
+
+
+def test_reserve_usage_without_a_limit_counts_and_release_never_goes_negative(db):
+    u = _user(db)
+    day = date(2026, 12, 15)
+    assert db.reserve_usage(u.id, day, None) and db.reserve_usage(u.id, day, None)
+    assert db.used_today(u.id, day) == 2
+    assert db.reserve_usage(u.id, day, 0) is False
+    for _ in range(5):
+        db.release_usage(u.id, day)
+    assert db.used_today(u.id, day) == 0
+
+
+def test_count_log_by_day_and_actor(db):
+    from datetime import UTC, datetime
+
+    db.log("user:1", "doc_upload", "1:a")
+    db.log("user:1", "doc_upload", "2:b")
+    db.log("user:2", "doc_upload", "3:c")
+    today = datetime.now(UTC).date()
+    assert db.count_log("doc_upload", today) == 3
+    assert db.count_log("doc_upload", today, actor="user:1") == 2
+    assert db.count_log("doc_upload", date(2000, 1, 1)) == 0
