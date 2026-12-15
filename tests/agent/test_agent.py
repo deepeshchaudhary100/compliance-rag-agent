@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from cra.agent.agent import DONT_KNOW, Agent
 from cra.audit.rules import RULES
 from cra.audit.snapshot import load_snapshot
@@ -261,3 +263,14 @@ def test_no_map_control_tool_without_crosswalk_data(store, tmp_path):
     agent, llm = _agent(store, [LLMResponse("x")], crosswalk=Crosswalk(tmp_path / "none.json"))
     agent.run("q")
     assert "map_control" not in {t["name"] for t in llm.tools[0]}
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [f"[**{SC7}**]", f"**[{SC7}]**", f"[`{SC7}`]", f"*[{SC7}]*", f"[ *{SC7}* ]"],
+)
+def test_emphasised_citation_markers_still_count(store, marker):
+    agent, _ = _agent(store, [_search("SC-7"), LLMResponse(f"Restrict SSH {marker}.")])
+    answer = agent.run("How should SSH exposure be controlled?")
+    assert [c.chunk_id for c in answer.citations] == [SC7]
+    assert answer.text == f"Restrict SSH [{SC7}]."

@@ -53,7 +53,13 @@ function inline(parent, text, refs) {
   if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
 }
 
+// Answers cached before the server cleaned emphasised markers ([**id**], **[id]**).
+const MARKER_ID = "[a-z0-9][a-z0-9-]*:[^\\[\\]\\s*`]+:\\d+";
+const EMPH_IN = new RegExp(`\\[\\s*(\\*\\*|\\*|\`)(${MARKER_ID})\\1\\s*\\]`, "g");
+const EMPH_OUT = new RegExp(`(\\*\\*|\\*|\`)((?:\\[${MARKER_ID}\\])+)\\1`, "g");
+
 function renderMarkdown(text, refs) {
+  text = text.replace(EMPH_IN, "[$2]").replace(EMPH_OUT, "$2");
   const root = el("div", { class: "md" });
   const lines = text.replace(/\r/g, "").split("\n");
   let para = [];

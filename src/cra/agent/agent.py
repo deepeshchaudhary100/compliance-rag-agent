@@ -27,6 +27,7 @@ GENERAL_LABEL = "General answer, not from the indexed standards. Verify before r
 AnswerMode = Literal["grounded", "open"]
 _BRACKET = re.compile(r"\[([^\[\]]+)\]")
 _CHUNK_ID = re.compile(r"^[a-z0-9][a-z0-9\-]*:[^\s:]+:\d+$")
+_EMPHASISED = re.compile(r"(\*\*|\*|`)((?:\[[a-z0-9][a-z0-9\-]*:[^\[\]\s]+:\d+\])+)\1")
 
 SYSTEM_PROMPT = f"""You are a cloud security and compliance assistant.
 Rules:
@@ -375,7 +376,8 @@ def _check_citations(text: str, retrieved: dict[str, Chunk]) -> tuple[str, list[
     cited: list[str] = []
 
     def replace(m: re.Match) -> str:
-        tokens = [t.strip() for t in re.split(r"[,;]", m.group(1))]
+        # Models sometimes bold or code-format the ID inside the brackets.
+        tokens = [t.strip().strip("*_`'\" ") for t in re.split(r"[,;]", m.group(1))]
         if not any(_CHUNK_ID.match(t) for t in tokens):
             return m.group(0)  # an ordinary bracket, not a citation
         valid = [t for t in tokens if t in retrieved]
@@ -383,6 +385,8 @@ def _check_citations(text: str, retrieved: dict[str, Chunk]) -> tuple[str, list[
         return "".join(f"[{t}]" for t in valid)
 
     text = _BRACKET.sub(replace, text)
+    # ...or the whole marker: **[id]** would render as bold text instead of a source link.
+    text = _EMPHASISED.sub(r"\2", text)
     text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text).strip()
     return text, cited
 
