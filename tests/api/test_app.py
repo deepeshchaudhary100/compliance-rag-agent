@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -138,6 +139,21 @@ def test_ui_served():
     r = _client().get("/")
     assert r.status_code == 200
     assert "Compliance RAG Agent" in r.text
+
+
+def test_page_and_static_files_are_revalidated_so_a_deploy_reaches_ios_safari():
+    c = _client()
+    page = c.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    m = re.search(r'href="(/static/styles\.css\?v=[0-9a-f]{10})"', page.text)
+    assert m, "styles.css is linked with a content-hash version"
+    assert re.search(r'src="/static/app\.js\?v=[0-9a-f]{10}"', page.text)
+    css = c.get(m.group(1))
+    assert css.status_code == 200 and css.headers["cache-control"] == "no-cache"
+    assert (
+        c.get("/static/styles.css", headers={"If-None-Match": css.headers["etag"]}).status_code
+        == 304
+    )
 
 
 def test_basic_auth_only_prompts_browser_for_chat():

@@ -20,7 +20,7 @@ from cra.corpus.discover import Discoverer  # noqa: E402
 from cra.corpus.models import load_sources  # noqa: E402
 from cra.corpus.proposals import make_decision_token, update_proposals  # noqa: E402
 from cra.corpus.publishers import load_publishers  # noqa: E402
-from cra.corpus.refresh import refresh_sources  # noqa: E402
+from cra.corpus.refresh import new_failures, refresh_sources  # noqa: E402
 
 UA = "compliance-rag-agent/0.1 (+https://rag.vexibit.com; weekly document check)"
 
@@ -129,24 +129,46 @@ def refresh(settings, out: Path, to: str | None) -> list[dict]:
     except (OSError, ValueError):
         state = {}
     rows = refresh_sources(sources, settings.raw_dir, get, state)
+    started, recovered = new_failures(rows, state)
     state_file.write_text(json.dumps(state, indent=2))
-    changed = [r for r in rows if r["status"] == "updated"]
-    if changed and to:
-        lines = []
-        for r in changed:
-            line = (
-                f"- {r['source']}: {r['file']} was amended ({r['detail']}); re-indexed next hour."
-            )
-            if r["new_link"]:
-                line += (
-                    f"\n  New link on its page: {r['url']}\n  Update `url:` for "
-                    f"{r['source']} in sources.yaml so a fresh install fetches it."
-                )
-            lines.append(line)
-        build_mailer(settings).send(
-            to, "rag.vexibit.com: an indexed document was amended", "\n".join(lines)
-        )
+    lines = refresh_email_lines(rows, started, recovered)
+    if lines and to:
+        if any(r["status"] == "updated" for r in rows):
+            subject = "rag.vexibit.com: an indexed document was amended"
+        elif started:
+            subject = "rag.vexibit.com: an indexed document could not be checked"
+        else:
+            subject = "rag.vexibit.com: document checks are working again"
+        build_mailer(settings).send(to, subject, "\n".join(lines))
     return rows
+
+
+def refresh_email_lines(rows: list[dict], started: list[dict], recovered: list[dict]) -> list[str]:
+    """The refresh email: amended files, and checks that started failing (sent once)."""
+    lines = []
+    for r in rows:
+        if r["status"] != "updated":
+            continue
+        line = f"- {r['source']}: {r['file']} was amended ({r['detail']}); re-indexed next hour."
+        if r["new_link"]:
+            line += (
+                f"\n  New link on its page: {r['url']}\n  Update `url:` for "
+                f"{r['source']} in sources.yaml so a fresh install fetches it."
+            )
+        lines.append(line)
+    if started:
+        lines.append(
+            "Could not check (the stored copy stays in the index; not retried any other way):"
+        )
+        for r in started:
+            what = r.get("file") or "its Master Direction page"
+            lines.append(f"- {r['source']} {what}: {r['status']} - {r['detail']} ({r['url']})")
+        lines.append(
+            "You get this once; the daily runs keep trying and the weekly report lists it."
+        )
+    if recovered:
+        lines.append("Checking again: " + ", ".join(sorted({r["source"] for r in recovered})))
+    return lines
 
 
 if __name__ == "__main__":

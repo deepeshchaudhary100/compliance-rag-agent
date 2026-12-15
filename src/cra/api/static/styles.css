@@ -310,6 +310,7 @@ html, body { overflow-x: clip; }
 .panel, .msg, .answer, .md, .cites, .cite-row { min-width: 0; }
 .md, .meta, .cite-src, .cite-ctl, .drawer-body, .findings td { overflow-wrap: anywhere; }
 .md pre, pre { max-width: 100%; overflow-x: auto; }
+.messages, .banner, .example-list, .example-list h3 { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .top { flex-wrap: wrap; gap: .5rem; }
   .findings table { table-layout: auto; }
