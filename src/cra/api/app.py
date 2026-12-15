@@ -1,6 +1,7 @@
 """HTTP API and static UI."""
 
 import hashlib
+import html
 import json
 import secrets
 import time
@@ -23,6 +24,7 @@ from slowapi.util import get_remote_address
 from starlette.middleware.sessions import SessionMiddleware
 
 from cra.access import routes as access_routes
+from cra.access.admin_password import RESET_TTL, AdminPassword
 from cra.access.store import AccessStore
 from cra.agent.agent import Agent
 from cra.audit.fixes import propose_fix
@@ -272,6 +274,17 @@ def create_app(
         require_auth(request, creds)
         return True
 
+    @lru_cache(maxsize=1)
+    def get_admin_password() -> AdminPassword:
+        return AdminPassword(settings.data_dir / "admin-password.db")
+
+    def _password_ok(given: str, env_password: str) -> bool:
+        """A password set by an email reset replaces BASIC_AUTH_PASSWORD."""
+        stored = get_admin_password()
+        if stored.is_set():
+            return stored.verify(given)
+        return secrets.compare_digest(given.encode(), env_password.encode())
+
     def require_auth(
         request: Request, creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]
     ) -> None:
@@ -288,11 +301,15 @@ def create_app(
             raise HTTPException(429, "Too many failed logins, try again later.")
         ok = creds is not None and (
             secrets.compare_digest(creds.username.encode(), user.encode())
-            & secrets.compare_digest(creds.password.encode(), password.encode())
+            & _password_ok(creds.password, password)
         )
         if not ok:
             recent.append(time.monotonic())
-            raise HTTPException(401, "Authentication required", {"WWW-Authenticate": "Basic"})
+            raise HTTPException(
+                401,
+                "Authentication required. Forgot the admin password? Open /admin/forgot",
+                {"WWW-Authenticate": "Basic"},
+            )
 
     def require_admin(
         request: Request, creds: Annotated[HTTPBasicCredentials | None, Depends(basic)]
@@ -304,6 +321,120 @@ def create_app(
             if user is None or user.email.strip().lower() not in settings.admin_email_set:
                 raise access_routes.AdminSignInRequired()
         require_auth(request, creds)
+
+    # --- forgotten admin password: a single-use link to the owner's address ---------
+
+    def require_owner_session(request: Request) -> None:
+        """With sign-in set up, only the owner's Google/GitHub session (their 2FA) may ask."""
+        if settings.admin_owner_session and oauth.providers:
+            uid = request.session.get("uid")
+            user = get_access().get_user(uid) if isinstance(uid, int) else None
+            if user is None or user.email.strip().lower() not in settings.admin_email_set:
+                raise access_routes.AdminSignInRequired()
+
+    def _no_store(response: HTMLResponse) -> HTMLResponse:
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/admin/forgot", include_in_schema=False)
+    def forgot_form(request: Request):
+        require_owner_session(request)
+        body = (
+            "<p>A link to set a new admin password goes to the owner email address "
+            "configured on the server. It works once, for "
+            f"{RESET_TTL // 60} minutes.</p>"
+            "<form method='post' action='/admin/forgot'>"
+            "<button type='submit'>Email me a reset link</button></form>"
+        )
+        return _no_store(access_routes._page("Forgot the admin password?", body))
+
+    @app.post("/admin/forgot", include_in_schema=False)
+    def forgot_send(request: Request):
+        access_routes.check_origin(settings, request)
+        require_owner_session(request)
+        stored = get_admin_password()
+        ip = get_remote_address(request)
+        # The same answer whatever happens, so the page reveals nothing about the setup.
+        done = access_routes._page(
+            "Check your email",
+            "<p>If an owner email address is configured, a reset link is on its way. "
+            f"It works once and expires in {RESET_TTL // 60} minutes. "
+            "At most 3 links are sent an hour.</p>",
+        )
+        to = settings.owner_email
+        if not to or not stored.may_request():
+            get_access().log("admin", "admin_reset_refused", "no owner email or rate", ip)
+            return _no_store(done)
+        token = stored.new_reset_token()
+        link = f"{access_routes._base_url(settings, request)}/admin/reset?token={token}"
+        mailer.send(
+            to,
+            "Reset the rag.vexibit.com admin password",
+            "Someone signed in as the owner asked to reset the admin password.\n\n"
+            f"Set a new password: {link}\n\n"
+            f"The link works once and expires in {RESET_TTL // 60} minutes. "
+            "If this was not you, ignore this email: the password stays as it is.\n",
+        )
+        get_access().log("admin", "admin_reset_sent", "", ip)
+        return _no_store(done)
+
+    @app.get("/admin/reset", include_in_schema=False)
+    def reset_form(request: Request, token: str = ""):
+        require_owner_session(request)
+        if not get_admin_password().token_valid(token):
+            return _no_store(
+                access_routes._page(
+                    "Link expired",
+                    "<p>This link has expired or was already used. "
+                    "<a href='/admin/forgot'>Ask for a new one</a>.</p>",
+                    400,
+                )
+            )
+        body = (
+            "<form method='post' action='/admin/reset' class='request-form'>"
+            f"<input type='hidden' name='token' value='{html.escape(token)}'>"
+            "<label>New admin password (at least 12 characters)"
+            "<input type='password' name='password' autocomplete='new-password' required "
+            "minlength='12'></label>"
+            "<label>Repeat it<input type='password' name='confirm' "
+            "autocomplete='new-password' required minlength='12'></label>"
+            "<button type='submit'>Set the new password</button></form>"
+        )
+        return _no_store(access_routes._page("Set a new admin password", body))
+
+    @app.post("/admin/reset", include_in_schema=False)
+    def reset_submit(
+        request: Request,
+        token: Annotated[str, Form()],
+        password: Annotated[str, Form()],
+        confirm: Annotated[str, Form()],
+    ):
+        access_routes.check_origin(settings, request)
+        require_owner_session(request)
+        ip = get_remote_address(request)
+        if password != confirm:
+            error = "The two passwords are different."
+        else:
+            error = get_admin_password().reset(token, password)
+        if error:
+            get_access().log("admin", "admin_reset_failed", error, ip)
+            return _no_store(
+                access_routes._page(
+                    "Password not changed",
+                    f"<p>{html.escape(error)}</p><p><a href='/admin/forgot'>Start again</a></p>",
+                    400,
+                )
+            )
+        failed_logins.clear()
+        get_access().log("admin", "admin_password_reset", "", ip)
+        return _no_store(
+            access_routes._page(
+                "Password changed",
+                "<p>The new admin password is in use. Open <a href='/admin'>the admin "
+                "page</a> and sign in with it. BASIC_AUTH_PASSWORD on the server no longer "
+                "applies.</p>",
+            )
+        )
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
