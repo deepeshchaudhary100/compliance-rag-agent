@@ -1,0 +1,8 @@
+[Unit]
+Description=Email the owner that %i failed (cra-alerts topic, at most every 12 hours)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cra-ops notify-failure %i

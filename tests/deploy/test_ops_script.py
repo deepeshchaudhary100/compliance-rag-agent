@@ -30,6 +30,8 @@ case "$*" in
   *"create-by-importing-config"*)
     f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-create.json"
     echo cert1 > "$FAKE_OS/.cert-id" ;;
+  *"ons topic list"*) echo topic1 ;;
+  *"ons message publish"*) echo "$(get --title)" >> "$FAKE_OS/.mail" ;;
   *"update-certificate-by-importing-config-details"*)
     f=$(get --from-json); cp "${f#file://}" "$FAKE_OS/.cert-update.json" ;;
   *) exit 3 ;;
@@ -81,9 +83,12 @@ def env(tmp_path):
         "WORK_DIR": str(tmp_path / "work"),
     }
 
-    def run(*args):
+    def run(*args, extra=None):
         return subprocess.run(
-            ["bash", str(SCRIPT), *args], env=base, capture_output=True, text=True
+            ["bash", str(SCRIPT), *args],
+            env={**base, **(extra or {})},
+            capture_output=True,
+            text=True,
         )
 
     return run, app, store
@@ -260,3 +265,31 @@ def test_backup_keeps_owner_decisions_tuning_eval_and_uploaded_pdfs(env):
     assert (data / "tuning.json").read_text() == '{"pool": 30}'
     assert (data / "eval" / "results.json").read_text() == '{"run": "r1"}'
     assert (data / "raw" / "rbi-pa.pdf").read_bytes() == b"%PDF-1.7 rbi"
+
+
+def test_failed_unit_emails_once_per_twelve_hours(env):
+    run, _, store = env
+    r = run("notify-failure", "cra-eval.service")
+    assert r.returncode == 0, r.stderr
+    assert (store / ".mail").read_text() == "rag.vexibit.com: cra-eval.service failed\n"
+    run("notify-failure", "cra-eval.service")  # the next hourly failure: no second email
+    run("notify-failure", "cra-backup.service")
+    assert (store / ".mail").read_text().count("failed") == 2
+    assert run("notify-failure", "sshd.service; rm -rf /").returncode == 2
+
+
+def test_health_warns_when_the_disk_is_nearly_full(env):
+    run, _, store = env
+    assert run("health", extra={"DISK_ALERT_PCT": "101"}).returncode == 0
+    assert not (store / ".mail").exists()  # below the threshold: no email
+    assert run("health", extra={"DISK_ALERT_PCT": "0"}).returncode == 0  # any disk is "full"
+    assert "disk" in (store / ".mail").read_text()
+
+
+def test_every_scheduled_unit_emails_on_failure():
+    root = SCRIPT.parents[1]
+    for unit in ("backup", "eval", "discover", "selftest", "update", "cert", "boot"):
+        text = (root / f"deploy/systemd/cra-{unit}.service").read_text()
+        assert "OnFailure=cra-failure@%n.service" in text, unit
+    ops = SCRIPT.read_text()
+    assert "deploy/systemd/cra-failure@.service:/etc/systemd/system/cra-failure@.service" in ops

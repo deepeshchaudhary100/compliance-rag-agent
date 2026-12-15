@@ -23,13 +23,30 @@ case "$*" in
 esac
 """
 
+# The registry: .digest is the digest of what :latest points to (none: registry unreachable).
+FAKE_CURL = r"""#!/usr/bin/env bash
+echo "curl $*" >> "$FAKE/.calls"
+case "$*" in
+  *"ghcr.io/token"*) echo '{"token":"anon"}' ;;
+  *"/manifests/latest"*)
+    [[ -f "$FAKE/.digest" ]] || exit 22
+    printf 'HTTP/2 200\r\ndocker-content-digest: %s\r\n\r\n' "$(cat "$FAKE/.digest")" ;;
+  *) exit 22 ;;
+esac
+"""
 
-def run_update(tmp_path, current, remote, health):
+
+def run_update(tmp_path, current, remote, health, digest=None):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     docker = bin_dir / "docker"
     docker.write_text(FAKE_DOCKER)
     docker.chmod(0o755)
+    curl = bin_dir / "curl"
+    curl.write_text(FAKE_CURL)
+    curl.chmod(0o755)
+    if digest is not None:
+        (tmp_path / ".digest").write_text(digest)
     (tmp_path / ".img").write_text(current)
     (tmp_path / ".running").write_text(current)
     (tmp_path / ".remote").write_text(remote)
@@ -40,6 +57,7 @@ def run_update(tmp_path, current, remote, health):
         **os.environ,
         "FAKE": str(tmp_path),
         "DOCKER": str(docker),
+        "CURL": str(curl),
         "STATE": str(tmp_path / "state"),
         "APP_DIR": str(tmp_path),
         "HEALTH_TRIES": "2",
@@ -70,3 +88,29 @@ def test_unhealthy_new_image_is_rolled_back_and_remembered(tmp_path):
 def test_unchanged_image_is_left_alone(tmp_path):
     out, running = run_update(tmp_path, "same", "same", {"same": "healthy"})
     assert out.returncode == 0 and running == "same"
+
+
+def test_bad_image_is_not_downloaded_again_every_five_minutes(tmp_path):
+    out, running = run_update(
+        tmp_path, "old", "bad", {"old": "healthy", "bad": "unhealthy"}, digest="sha256:bad1"
+    )
+    assert out.returncode == 1 and running == "old"
+    assert "sha256:bad1" in (tmp_path / "state" / "bad-digests").read_text()
+    (tmp_path / ".calls").unlink()
+    out2, running2 = run_update(
+        tmp_path, "old", "bad", {"old": "healthy", "bad": "unhealthy"}, digest="sha256:bad1"
+    )
+    assert out2.returncode == 0 and running2 == "old"
+    assert "not downloaded again" in out2.stderr
+    assert "pull --quiet" not in (tmp_path / ".calls").read_text()
+    # A fixed build has a new digest: it is pulled and deployed.
+    out3, running3 = run_update(
+        tmp_path, "old", "fixed", {"old": "healthy", "fixed": "healthy"}, digest="sha256:fix2"
+    )
+    assert out3.returncode == 0 and running3 == "fixed"
+
+
+def test_registry_unreachable_still_updates(tmp_path):
+    out, running = run_update(tmp_path, "old", "new", {"old": "healthy", "new": "healthy"})
+    assert out.returncode == 0, out.stderr
+    assert running == "new"

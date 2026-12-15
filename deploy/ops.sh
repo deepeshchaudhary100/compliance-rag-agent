@@ -13,6 +13,8 @@
 #   cra-ops reload-caddy      reload Caddy if the Caddyfile changed; roll back if it fails
 #   cra-ops restore <object>  download one backup and put its files back in data/
 #                             (stop the app first: docker compose stop app)
+#   cra-ops notify-failure <unit>  email the owner (cra-alerts topic) that a cra-* unit
+#                             failed; run by cra-failure@.service (OnFailure=)
 #
 # Configuration: COMPARTMENT_ID from /opt/cra/vault.env (written by vault-setup.sh);
 # optional BACKUP_BUCKET (default cra-backups) and OCI_REGION (default ap-hyderabad-1).
@@ -85,6 +87,42 @@ EOF
     --endpoint "https://telemetry-ingestion.$REGION.oraclecloud.com" > /dev/null
   rm -f "$f"
   log "health_up=$value"
+  # A full disk stops the index, the databases and Docker itself: warn well before.
+  local used
+  used=$(df -P "$APP_DIR" 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}')
+  if [[ ${used:-0} =~ ^[0-9]+$ ]] && ((used >= ${DISK_ALERT_PCT:-90})); then
+    alert "disk" "rag.vexibit.com: VM disk ${used}% full" \
+      "The disk holding $APP_DIR is ${used}% full. On the VM: df -h; sudo du -xh --max-depth=2 $APP_DIR/data | sort -h | tail; docker system df"
+  fi
+}
+
+# Email the owner through the cra-alerts topic (found by name, as cra-a1-retry does), at
+# most once per key every 12 hours so an hourly failure is one email, not twelve.
+alert() {
+  local key=$1 title=$2 body=$3 stamp topic
+  mkdir -p "$STATE"
+  stamp="$STATE/alert-${key//[^A-Za-z0-9._-]/_}"
+  if [[ -n $(find "$stamp" -mmin -$((${ALERT_EVERY_MIN:-720})) 2>/dev/null) ]]; then
+    log "alert $key already sent recently"
+    return 0
+  fi
+  topic=$(oci_ ons topic list --compartment-id "$COMPARTMENT_ID" --all \
+    --query "data[?name=='cra-alerts'].\"topic-id\" | [0]" --raw-output 2>/dev/null || true)
+  if [[ -z $topic || $topic == null ]]; then
+    log "no cra-alerts topic: $title not emailed"
+    return 0
+  fi
+  if oci_ ons message publish --topic-id "$topic" --title "$title" --body "$body" >/dev/null; then
+    touch "$stamp"
+    log "emailed: $title"
+  fi
+}
+
+notify_failure() {
+  local unit=${1:-}
+  [[ $unit =~ ^cra-[a-z0-9-]+\.service$ ]] || { log "not a cra unit: $unit"; exit 2; }
+  alert "$unit" "rag.vexibit.com: $unit failed" \
+    "$unit failed at $(date -u '+%Y-%m-%d %H:%M') UTC. On the VM: systemctl status $unit; journalctl -u $unit -n 100 --no-pager"
 }
 
 backup() {
@@ -246,7 +284,8 @@ deploy/cra-run.sh:/usr/local/bin/cra-run deploy/sudoers-cra-run:/etc/sudoers.d/c
 deploy/systemd/cra-discover.service:/etc/systemd/system/cra-discover.service \
 deploy/systemd/cra-discover.timer:/etc/systemd/system/cra-discover.timer \
 deploy/systemd/cra-selftest.service:/etc/systemd/system/cra-selftest.service \
-deploy/systemd/cra-selftest.timer:/etc/systemd/system/cra-selftest.timer"
+deploy/systemd/cra-selftest.timer:/etc/systemd/system/cra-selftest.timer \
+deploy/systemd/cra-failure@.service:/etc/systemd/system/cra-failure@.service"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -351,14 +390,37 @@ reload_caddy() {
   rm -f "$STATE/caddy-changed"
 }
 
+# Digest of the image a pull would fetch, read from the registry without downloading it
+# (public ghcr.io images: anonymous token). Empty when it cannot be read.
+remote_digest() {
+  local ref=$1 repo tag token
+  [[ $ref == ghcr.io/*:* ]] || return 0
+  repo=${ref#ghcr.io/}; tag=${repo##*:}; repo=${repo%:*}
+  token=$("$CURL" -fsS --max-time 10 "https://ghcr.io/token?scope=repository:$repo:pull" 2>/dev/null |
+    sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p') || return 0
+  [[ -n $token ]] || return 0
+  "$CURL" -fsSI --max-time 10 -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+    "https://ghcr.io/v2/$repo/manifests/$tag" 2>/dev/null |
+    tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p' | head -n1 || true
+}
+
 # Pull the app image; a new one that is not healthy within ~3 min is rolled back to the
 # previous image and remembered, so later runs do not try it again (a fixed build gets a
-# new image ID and goes through).
+# new image ID and goes through). The registry digest of a bad image is remembered too:
+# without it every 5-minute run downloaded the same broken image again (and the prune
+# after it deleted it again) until a fixed build was pushed.
 update() {
-  local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml") img prev new cid status i
+  local c=("$DOCKER" compose -f "$APP_DIR/docker-compose.yml") img prev new cid status i digest
   mkdir -p "$STATE"
   img=$("${c[@]}" config --images app | head -n1)
   prev=$("$DOCKER" image inspect -f '{{.Id}}' "$img" 2>/dev/null || true)
+  digest=$(remote_digest "$img")
+  if [[ -n $digest ]] && grep -qxF "$digest" "$STATE/bad-digests" 2>/dev/null; then
+    log "skipping $digest: it failed its health check before (not downloaded again)"
+    "${c[@]}" up -d --remove-orphans
+    return 0
+  fi
   "${c[@]}" pull --quiet app
   new=$("$DOCKER" image inspect -f '{{.Id}}' "$img")
   if [[ $new != "$prev" ]] && grep -qxF "$new" "$STATE/bad-images" 2>/dev/null; then
@@ -377,6 +439,7 @@ update() {
   done
   log "new image $new not healthy ($status): rolling back to $prev"
   echo "$new" >> "$STATE/bad-images"
+  [[ -n $digest ]] && echo "$digest" >> "$STATE/bad-digests"
   if [[ -n $prev ]]; then
     "$DOCKER" tag "$prev" "$img"
     "${c[@]}" up -d --force-recreate app
@@ -387,11 +450,12 @@ update() {
 case ${1:-} in
   update) update ;;
   health) health ;;
+  notify-failure) notify_failure "${2:-}" ;;
   backup) backup ;;
   list-backups) list_backups ;;
   restore) restore "${2:-}" ;;
   sync-cert) sync_cert ;;
   sync-config) sync_config ;;
   reload-caddy) reload_caddy ;;
-  *) echo "usage: cra-ops update|health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy" >&2; exit 2 ;;
+  *) echo "usage: cra-ops update|health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy|notify-failure <unit>" >&2; exit 2 ;;
 esac

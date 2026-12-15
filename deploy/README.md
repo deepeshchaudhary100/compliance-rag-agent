@@ -163,6 +163,7 @@ curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-
 
 - `cra-health.timer` posts `health_up` (1/0) to OCI Monitoring every 5 minutes; alarms email you when it is 0 for 10 minutes or missing for 15.
 - `cra-backup.timer` uploads a consistent copy of the SQLite databases, the embedding cache, approved publishers, retrieval tuning, the last eval results and the source PDFs the server cannot fetch again (PCI DSS and anything uploaded on `/admin/usage`) to Object Storage daily at 03:15 IST; a lifecycle rule keeps 14 days. The VM can create but not delete backups.
+- Every scheduled cra-* unit (backup, eval, discovery, self-test, update, certificate, boot) emails the owner through the `cra-alerts` topic when it fails (`OnFailure=cra-failure@%n.service`, at most once per unit every 12 hours), and `cra-ops health` emails when the disk is 90% full. Same topic and policy as the alarms; nothing new to create in OCI.
 - `.github/workflows/uptime.yml` checks `https://rag.vexibit.com/healthz` from outside every 30 minutes; a failed run emails the repository owner.
 
 ## Running the eval on the server
