@@ -150,6 +150,12 @@ function sourceName(id) {
       "pci-dss-v4": "PCI DSS v4",
       "rbi-itgrcap": "RBI IT Governance",
       "gcp-security": "Google Cloud security",
+      "rbi-ppi": "RBI PPI Directions",
+      "rbi-pa": "RBI Payment Aggregator Directions",
+      "rbi-dpsc": "RBI Digital Payment Security Controls",
+      "rbi-pso-cyber": "RBI Cyber Resilience (non-bank PSOs)",
+      "npci-upi": "NPCI UPI",
+      "netc-fastag": "NETC FASTag",
       doc: "Your document",
       "nist-crosswalk": "NIST crosswalk",
     }[id] || id

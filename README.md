@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/deepeshchaudhary100/compliance-rag-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/deepeshchaudhary100/compliance-rag-agent/actions/workflows/ci.yml)
 
-An agent that answers compliance questions with citations from public standards (NIST SP 800-53 Rev. 5, PCI DSS v4, the RBI IT Master Direction 2023 and Google Cloud security docs), audits a GCP configuration snapshot against those controls, and drafts Terraform fixes for what it finds. It is read-only: fixes are text for a human to review.
+An agent that answers compliance questions with citations from public standards (NIST SP 800-53 Rev. 5, PCI DSS v4, RBI's IT governance and payments directions on PPIs, payment aggregators and digital payment security, NPCI's public UPI and NETC FASTag documents, and Google Cloud security docs), audits a GCP configuration snapshot against those controls, and drafts Terraform fixes for what it finds. It is read-only: fixes are text for a human to review.
 
 Live demo: [rag.vexibit.com](https://rag.vexibit.com). The examples and the demo audit are open; to ask the live agent, sign in with Google or GitHub and request access (approved by hand, 10 questions a day).
 
@@ -85,7 +85,7 @@ The details are in [`SECURITY.md`](SECURITY.md). In short:
 cp .env.example .env          # add GEMINI_API_KEY from Google AI Studio;
                               # for local use set ALLOW_ANONYMOUS=true (or set basic auth)
 make install
-make fetch                    # downloads NIST, RBI and GCP docs into data/raw/
+make fetch                    # downloads NIST, RBI, NPCI/IHMCL and GCP docs into data/raw/
 # PCI DSS: download v4.0.1 from the PCI SSC document library (licence click-through)
 #          and save it as data/raw/pci-dss-v4.pdf
 make ingest                   # chunks and indexes everything into data/index/
@@ -170,7 +170,7 @@ More entries will come from the first full eval run with the real model.
 
 ## Data and licensing
 
-No standard or regulation text is stored in this repository. `sources.yaml` lists each source, its licence and how it is fetched. ISO 27001 is paid and is not used; NIST SP 800-53 covers overlapping controls.
+No standard or regulation text is stored in this repository. `sources.yaml` lists each source, its licence and how it is fetched. ISO 27001 is paid and is not used; NIST SP 800-53 covers overlapping controls. NPCI publishes the full UPI procedural guidelines to members only, so only its public UPI documents are indexed.
 
 ## Limitations
 

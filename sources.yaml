@@ -35,3 +35,58 @@ sources:
     licence: CC BY 4.0 (Google Cloud documentation)
     fetch: auto
     id_pattern: ''
+
+  # --- Indian payments: RBI directions (PDF links from each Master Direction page) ---
+  - id: rbi-ppi
+    name: RBI Master Directions on Prepaid Payment Instruments (PPIs) - wallets, gift cards
+    # rbi.org.in Master Direction id=12156 (updated as on September 30, 2026)
+    url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/82MDPPIS2708202181CF0A6FCD1B47B88CAE8E92A228B160.PDF
+    licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
+    fetch: auto
+    id_pattern: '\d{1,2}(?=\.)'
+
+  - id: rbi-pa
+    name: RBI (Regulation of Payment Aggregators) Directions, 2025
+    # rbi.org.in Master Direction id=12896 (updated as on November 11, 2026)
+    url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/141MD7D7F25DEBF1F48449E20D685E4B014E5.PDF
+    licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
+    fetch: auto
+    id_pattern: '\d{1,2}(?=\.)'
+
+  - id: rbi-dpsc
+    name: RBI Master Direction on Digital Payment Security Controls (banks, 2021)
+    # rbi.org.in Master Direction id=12032
+    url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/MD7493544C24B5FC47D0AB12798C61CDB56F.PDF
+    licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
+    fetch: auto
+    id_pattern: '\d{1,2}(?=\.)'
+
+  - id: rbi-pso-cyber
+    name: RBI Master Directions on Cyber Resilience and Digital Payment Security Controls for non-bank Payment System Operators
+    # rbi.org.in Master Direction id=13751 (consolidated November 05, 2026)
+    url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/475MDA65A2A40240B4510BB6301A33C9ECBFE.PDF
+    licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
+    fetch: auto
+    id_pattern: '\d{1,2}(?=\.)'
+
+  # --- NPCI rails. The full UPI procedural guidelines are for members only; these are
+  # the public NPCI documents. ---
+  - id: npci-upi
+    name: NPCI UPI documents (product booklet, settlement process, API usage circular OC 95)
+    url: https://www.npci.org.in/PDF/npci/upi/Product-Booklet.pdf
+    extra_urls:
+      - https://www.npci.org.in/PDF/npci/others/UPI-Settlement-Process.pdf
+      - https://www.npci.org.in/PDF/npci/upi/circular/2020/OC95-GuidelineonUsageofUPIAPIs.pdf
+    licence: Public documents published by NPCI; not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: netc-fastag
+    name: NETC FASTag procedural guidelines v2.1 (IHMCL/NPCI) and NPCI NETC documents
+    url: https://ihmcl.co.in/wp-content/uploads/2025/12/NETC_PG_V2.1.pdf
+    extra_urls:
+      - https://www.npci.org.in/PDF/npci/netc/Product-Booklet.pdf
+      - https://npci.org.in/PDF/netc/circular/2024/NETC-OC-001-FY-24-25-Guidelines-for-Customer-Onboarding-and-Re-Know-Your-Vehicle-(KYV).pdf
+    licence: Public documents published by IHMCL (NHAI) and NPCI; not redistributed here
+    fetch: auto
+    id_pattern: ''

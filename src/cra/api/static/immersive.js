@@ -77,16 +77,18 @@
   let progPts, progLines, ptsBuf, lineBuf, nPts = 0, nLineVerts = 0, clusters = [];
   let heroVisible = true, pageVisible = !document.hidden, pulse = 0, zoom = 0, dpr = 1;
 
+  // A cluster may stand for several indexed sources (ids); its size follows their chunks.
   const CLUSTERS = [
-    { id: "nist-800-53r5", label: "NIST SP 800-53", color: [0.42, 0.65, 1.0], weight: 1 },
-    { id: "pci-dss-v4", label: "PCI DSS v4", color: [0.99, 0.69, 0.13], weight: 1 },
-    { id: "rbi-itgrcap", label: "RBI IT governance", color: [0.98, 0.44, 0.4], weight: 1 },
-    { id: "gcp-security", label: "Google Cloud security", color: [0.31, 0.82, 0.65], weight: 1 },
-    { id: "csf", label: "NIST CSF 2.0", color: [0.66, 0.56, 1.0], weight: 0 },
-    { id: "iso", label: "ISO/IEC 27001:2022", color: [0.5, 0.86, 0.96], weight: 0 },
+    { id: "nist-800-53r5", label: "NIST SP 800-53", color: [0.42, 0.65, 1.0], ids: ["nist-800-53r5"] },
+    { id: "pci-dss-v4", label: "PCI DSS v4", color: [0.99, 0.69, 0.13], ids: ["pci-dss-v4"] },
+    { id: "rbi", label: "RBI directions", color: [0.98, 0.44, 0.4], ids: ["rbi-itgrcap", "rbi-ppi", "rbi-pa", "rbi-dpsc", "rbi-pso-cyber"] },
+    { id: "npci", label: "NPCI UPI · FASTag", color: [0.96, 0.55, 0.85], ids: ["npci-upi", "netc-fastag"] },
+    { id: "gcp-security", label: "Google Cloud security", color: [0.31, 0.82, 0.65], ids: ["gcp-security"] },
+    { id: "csf", label: "NIST CSF 2.0", color: [0.66, 0.56, 1.0], ids: [] },
+    { id: "iso", label: "ISO/IEC 27001:2022", color: [0.5, 0.86, 0.96], ids: [] },
   ];
   // Crosswalk beams: which clusters NIST maps to, and how many beams to draw.
-  const BEAMS = [["nist-800-53r5", "csf", 16], ["nist-800-53r5", "iso", 14], ["nist-800-53r5", "pci-dss-v4", 7], ["nist-800-53r5", "gcp-security", 7], ["pci-dss-v4", "rbi-itgrcap", 5]];
+  const BEAMS = [["nist-800-53r5", "csf", 16], ["nist-800-53r5", "iso", 14], ["nist-800-53r5", "pci-dss-v4", 7], ["nist-800-53r5", "gcp-security", 7], ["pci-dss-v4", "rbi", 6], ["rbi", "npci", 6]];
 
   const VS_PTS = `#version 300 es
   in vec3 aPos; in vec3 aColor; in float aSeed;
@@ -167,8 +169,8 @@
       const a = (i / n) * Math.PI * 2;
       const hub = c.id === "nist-800-53r5";
       const center = hub ? [0, 0.1, 0.2] : [Math.cos(a) * 1.6, Math.sin(a * 2) * 0.45, Math.sin(a) * 1.6];
-      const chunks = sourceCounts[c.id] || 0;
-      const count = c.weight ? Math.max(40, Math.min(190, Math.round(Math.sqrt(chunks || 400) * 3))) : 55;
+      const chunks = c.ids.reduce((n, id) => n + (sourceCounts[id] || 0), 0);
+      const count = c.ids.length ? Math.max(40, Math.min(190, Math.round(Math.sqrt(chunks || 400) * 3))) : 55;
       const pts = [];
       for (let k = 0; k < count; k++) {
         const spread = hub ? 0.5 : 0.36;
