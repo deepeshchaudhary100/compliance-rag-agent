@@ -529,3 +529,45 @@ def test_owner_emails_for_access_requests_are_capped_per_day(env):
     assert request_access(c2).status_code == 200  # still recorded for /admin
     assert len([m for m in mail.sent if m[0] == OWNER]) == 1
     assert len(access.pending_requests()) == 2
+
+
+class SteppingAgent:
+    """Reports a step every 0.1 s for 2 s, like an agent making model calls."""
+
+    def __init__(self):
+        self.steps = 0
+
+    def run(self, question, snapshot=None, on_event=None):
+        import time
+
+        for i in range(20):
+            if on_event is not None:
+                on_event({"type": "step", "text": f"step {i}"})
+            self.steps += 1
+            time.sleep(0.1)
+        return AgentAnswer(text="done", citations=[], findings=[], fixes=[], trace=[])
+
+
+def test_timed_out_chat_stops_the_agent_at_its_next_step(env):
+    import time
+
+    c, access, agent, uid = approved_client(env, chat_timeout_s=0.3)
+    slow = SteppingAgent()
+    agent.run = slow.run
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 503
+    time.sleep(0.8)
+    assert slow.steps <= 5  # stopped soon after the timeout, not all 20 model calls
+
+
+def test_closed_stream_stops_the_agent(env):
+    import time
+
+    c, access, agent, uid = approved_client(env)
+    slow = SteppingAgent()
+    agent.run = slow.run
+    with c.stream("POST", "/api/chat/stream", json={"question": "x"}) as r:
+        for line in r.iter_lines():
+            if line.startswith("data:"):
+                break  # the browser goes away after the first event
+    time.sleep(2.5)  # the whole run would take 2 s
+    assert slow.steps <= 5
