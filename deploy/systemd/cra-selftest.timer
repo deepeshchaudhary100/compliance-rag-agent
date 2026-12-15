@@ -1,8 +1,8 @@
 [Unit]
-Description=Weekly self-test after the Monday quota reset
+Description=Daily self-test check after the quota reset (runs when the index changed, or weekly)
 
 [Timer]
-OnCalendar=Mon *-*-* 09:10:00 UTC
+OnCalendar=*-*-* 09:10:00 UTC
 Persistent=true
 RandomizedDelaySec=10min
 

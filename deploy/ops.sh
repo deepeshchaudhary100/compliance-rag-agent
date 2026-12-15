@@ -265,6 +265,10 @@ sync_config() {
     # A changed interval applies to a running timer only after a restart. Never started
     # here otherwise: the A1 retry disables itself for good once an A1 exists.
     if systemctl is-active --quiet cra-a1-retry.timer; then systemctl restart cra-a1-retry.timer || true; fi
+    # Calendar timers take a changed schedule on restart too.
+    for t in cra-discover.timer cra-selftest.timer; do
+      if systemctl is-active --quiet "$t"; then systemctl restart "$t" || true; fi
+    done
     # A changed path unit watches its new paths only after a restart.
     if systemctl is-active --quiet cra-reindex.path; then systemctl restart cra-reindex.path || true; fi
   fi

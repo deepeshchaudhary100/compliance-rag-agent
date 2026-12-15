@@ -216,3 +216,81 @@ def test_crosswalk_refresh_runs_before_the_eval_and_retries_at_most_daily():
     body = script[script.index("--crosswalk-if-due)") : script.index("--discover)")]
     assert "-mtime -7" in body and "crosswalk.failed -mmin -1440" in body
     assert "scripts/crosswalk.py" in body and "exit 0 ;;" in body
+
+
+def test_discovery_and_self_test_are_checked_daily():
+    discover = (ROOT / "deploy/systemd/cra-discover.timer").read_text()
+    selftest = (ROOT / "deploy/systemd/cra-selftest.timer").read_text()
+    assert "OnCalendar=*-*-* 22:40:00 UTC" in discover
+    assert "OnCalendar=*-*-* 09:10:00 UTC" in selftest
+
+
+def _run_branch(tmp_path, mode, setup):
+    """Run one run-eval.sh branch against a fake /opt/cra with docker stubbed."""
+    import subprocess
+
+    app = tmp_path / "opt"
+    (app / "data" / "index").mkdir(parents=True)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "docker").write_text('#!/bin/sh\necho "docker $*" >> "$CALLS"\n')
+    (bin_ / "docker").chmod(0o755)
+    (bin_ / "flock").write_text("#!/bin/sh\nexit 0\n")
+    (bin_ / "flock").chmod(0o755)
+    setup(app)
+    script = (
+        SCRIPT.read_text()
+        .replace("/opt/cra", str(app))
+        .replace("/run/cra-eval.lock", str(tmp_path / "lock"))
+    )
+    (tmp_path / "run-eval.sh").write_text(script)
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "CALLS": str(tmp_path / "calls")}
+    r = subprocess.run(
+        ["bash", str(tmp_path / "run-eval.sh"), mode], env=env, capture_output=True, text=True
+    )
+    calls = (tmp_path / "calls").read_text() if (tmp_path / "calls").exists() else ""
+    return r.stdout + r.stderr, calls
+
+
+def test_self_test_skips_an_unchanged_index_and_runs_after_a_change(tmp_path):
+    import os
+    import time
+
+    def unchanged(app):
+        (app / "data" / "index" / "chroma.sqlite3").write_text("x")
+        old = time.time() - 3600
+        os.utime(app / "data" / "index" / "chroma.sqlite3", (old, old))
+        (app / "data" / "selftest").mkdir()
+        (app / "data" / "selftest" / "report.json").write_text("{}")
+
+    out, calls = _run_branch(tmp_path / "a", "--selftest", unchanged)
+    assert "not due" in out and "selftest.py" not in calls
+
+    def changed(app):
+        unchanged(app)
+        (app / "data" / "index" / "chroma.sqlite3").write_text("new")  # newer than the report
+
+    out, calls = _run_branch(tmp_path / "b", "--selftest", changed)
+    assert "selftest.py" in calls
+
+    def week_old(app):
+        unchanged(app)
+        old = time.time() - 8 * 86400
+        os.utime(app / "data" / "selftest" / "report.json", (old, old))
+        os.utime(app / "data" / "index" / "chroma.sqlite3", (old - 60, old - 60))
+
+    out, calls = _run_branch(tmp_path / "c", "--selftest", week_old)
+    assert "selftest.py" in calls
+
+
+def test_the_report_email_goes_at_most_weekly(tmp_path):
+    out, calls = _run_branch(tmp_path / "a", "--report", lambda app: None)
+    assert "weekly_report.py" in calls
+    assert (tmp_path / "a" / "opt" / "data" / "discovery" / "report-sent").exists()
+
+    def sent_yesterday(app):
+        (app / "data" / "discovery").mkdir()
+        (app / "data" / "discovery" / "report-sent").touch()
+
+    out, calls = _run_branch(tmp_path / "b", "--report", sent_yesterday)
+    assert "not due" in out and "weekly_report.py" not in calls
