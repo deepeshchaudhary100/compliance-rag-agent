@@ -220,7 +220,7 @@ html { scroll-behavior: smooth; }
 .story-visual[data-step="4"] .frow { opacity: 1; transform: none; }
 .sv-4 .frow i { font-style: normal; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; padding: .05rem .45rem; border-radius: 999px; border: 1px solid; }
 .sv-4 .h { color: #f97066; } .sv-4 .m { color: #fdb022; } .sv-4 .l { color: #98a2b3; }
-.sv-4 .hcl { width: min(22rem, 90%); margin-top: .4rem; background: #04070b; color: #b7d4ff; border: 1px solid var(--i-line); clip-path: inset(0 100% 0 0); transition: clip-path 1.2s .6s steps(28); }
+.sv-4 .hcl { width: min(22rem, 90%); max-width: 90%; overflow: hidden; margin-top: .4rem; background: #04070b; color: #b7d4ff; border: 1px solid var(--i-line); clip-path: inset(0 100% 0 0); transition: clip-path 1.2s .6s steps(28); }
 .story-visual[data-step="4"] .hcl { clip-path: inset(0 0 0 0); }
 
 /* --- micro-interactions in the workbench */
@@ -309,3 +309,8 @@ body.over-intro .top .account, body.over-intro .top .account * { color: #cacace;
   .curtain-type span, .curtain-hint { animation: none; opacity: 1; transform: none; }
 }
 #banners { scroll-margin-top: 64px; }
+
+@media (max-width: 900px) {
+  .hero-labels { display: none; } /* labels would sit on the buttons */
+  .hero { min-height: auto; padding-bottom: 4rem; }
+}
