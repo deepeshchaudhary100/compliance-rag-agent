@@ -2,8 +2,10 @@
 
 import hashlib
 import html
+import inspect
 import json
 import secrets
+import threading
 import time
 import uuid
 from collections import defaultdict, deque
@@ -82,6 +84,10 @@ AUTH_NOT_CONFIGURED = (
 )
 
 log = get_logger("cra.api")
+
+
+class ChatCancelled(Exception):
+    """The caller stopped waiting (timeout or closed stream); the agent run stops."""
 
 
 class ChatRequest(BaseModel):
@@ -768,9 +774,12 @@ def create_app(
             raise HTTPException(404, "No NIST CSF 2.0 or ISO 27001 mapping for that control")
         return entry
 
-    def answer_question(request: Request, body: ChatRequest, who, on_event=None, deadline=None):
+    def answer_question(
+        request: Request, body: ChatRequest, who, on_event=None, deadline=None, cancel=None
+    ):
         """The chat request, shared by /api/chat and /api/chat/stream. deadline: seconds the
-        agent may take (None: no limit here; the stream has its own)."""
+        agent may take (None: no limit here; the stream has its own). cancel: a
+        threading.Event; once set, the agent stops at its next step (no more model calls)."""
         from cra.agent.agent import DONT_KNOW
         from cra.llm.base import LLMUnavailable
         from cra.ops.store import cache_key
@@ -829,11 +838,23 @@ def create_app(
         from concurrent.futures import TimeoutError as FutureTimeout
 
         answered = False
+        cancel = cancel or threading.Event()
         try:
             extra = {"docs": docs} if docs is not None else {}
-            if on_event is not None:
-                extra["on_event"] = on_event
             run = agent_factory().run
+            if "on_event" in inspect.signature(run).parameters:
+                # The agent reports each step through on_event: a timed-out request or a
+                # closed stream sets `cancel`, and the next step stops the run, so an
+                # answer nobody waits for no longer spends model quota or a chat thread.
+                def watched(event, _forward=on_event):
+                    if cancel.is_set():
+                        raise ChatCancelled
+                    if _forward is not None:
+                        _forward(event)
+
+                extra["on_event"] = watched
+            elif on_event is not None:
+                extra["on_event"] = on_event
             if deadline is None:
                 answer = run(body.question, snapshot=snapshot, **extra)
             else:
@@ -843,6 +864,7 @@ def create_app(
                 # hangs gets a clear "busy" reply instead of a bare 504.
                 answer = job.result(timeout=deadline)
         except FutureTimeout as exc:
+            cancel.set()
             log.warning("chat_timeout", request_id=rid, seconds=settings.chat_timeout_s)
             get_ledger().outcome("timeout", day)
             raise HTTPException(503, BUSY) from exc
@@ -899,10 +921,18 @@ def create_app(
         from fastapi.responses import StreamingResponse
 
         events: queue.Queue = queue.Queue()
+        cancel = threading.Event()
 
         def work():
             try:
-                events.put({"type": "answer", **answer_question(request, body, who, events.put)})
+                events.put(
+                    {
+                        "type": "answer",
+                        **answer_question(request, body, who, events.put, cancel=cancel),
+                    }
+                )
+            except ChatCancelled:
+                log.info("chat_stream_cancelled")
             except HTTPException as exc:
                 events.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
             except Exception:  # noqa: BLE001 - the stream must end with an event
@@ -915,22 +945,27 @@ def create_app(
 
         def stream():
             ends = _time.monotonic() + settings.chat_stream_timeout_s
-            while True:
-                try:
-                    item = events.get(timeout=10)
-                except queue.Empty:
-                    if _time.monotonic() > ends:
-                        yield (
-                            "data: "
-                            + json.dumps({"type": "error", "status": 503, "detail": BUSY})
-                            + "\n\n"
-                        )
+            try:
+                while True:
+                    try:
+                        item = events.get(timeout=10)
+                    except queue.Empty:
+                        if _time.monotonic() > ends:
+                            yield (
+                                "data: "
+                                + json.dumps({"type": "error", "status": 503, "detail": BUSY})
+                                + "\n\n"
+                            )
+                            return
+                        yield ": still working\n\n"
+                        continue
+                    if item is None:
                         return
-                    yield ": still working\n\n"
-                    continue
-                if item is None:
-                    return
-                yield f"data: {json.dumps(item)}\n\n"
+                    yield f"data: {json.dumps(item)}\n\n"
+            finally:
+                # Timed out, or the browser went away (the generator is closed): stop the
+                # agent at its next step. No effect once the answer is out.
+                cancel.set()
 
         return StreamingResponse(
             stream(),
