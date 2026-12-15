@@ -164,3 +164,13 @@ def test_faithfulness_judge_sees_the_whole_cited_chunk():
 def test_faithfulness_reads_json_wrapped_in_prose():
     judge = FakeLLM([LLMResponse('Here you go: {"supported": [true]} hope it helps')])
     assert faithfulness(_answer("Grant least access [s:AC-6:0]."), judge) == 1.0
+
+
+def test_the_offline_check_only_asks_about_sources_it_has():
+    from cra.eval.run import OFFLINE_FIXTURES, offline_golden
+
+    rows = [json.loads(line) for line in Path("eval/golden.jsonl").read_text().splitlines()]
+    kept = offline_golden(rows)
+    assert {r["expected_source"] for r in kept} <= {*OFFLINE_FIXTURES, "none"}
+    assert any(r["expected_source"] == "none" for r in kept)  # refusals still checked
+    assert len(kept) < len(rows)
