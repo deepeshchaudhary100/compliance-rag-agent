@@ -2,6 +2,8 @@
 Description=Self-test and retrieval tuning (questions written from the index)
 Wants=network-online.target
 After=network-online.target docker.service
+# A failure emails the owner (cra-ops notify-failure).
+OnFailure=cra-failure@%n.service
 
 [Service]
 Type=oneshot

@@ -3,6 +3,8 @@ Description=Pull the latest compliance-rag-agent image and restart if it changed
 Wants=network-online.target
 After=network-online.target docker.service
 Requires=docker.service
+# A failure emails the owner (cra-ops notify-failure).
+OnFailure=cra-failure@%n.service
 
 [Service]
 Type=oneshot

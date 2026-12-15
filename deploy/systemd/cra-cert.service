@@ -1,6 +1,8 @@
 [Unit]
 Description=Copy the site TLS certificate from Caddy to OCI Certificates (for the load balancer)
 After=docker.service
+# A failure emails the owner (cra-ops notify-failure).
+OnFailure=cra-failure@%n.service
 
 [Service]
 Type=oneshot

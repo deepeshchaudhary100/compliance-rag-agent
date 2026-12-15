@@ -13,6 +13,8 @@
 #   cra-ops reload-caddy      reload Caddy if the Caddyfile changed; roll back if it fails
 #   cra-ops restore <object>  download one backup and put its files back in data/
 #                             (stop the app first: docker compose stop app)
+#   cra-ops notify-failure <unit>  email the owner (cra-alerts topic) that a cra-* unit
+#                             failed; run by cra-failure@.service (OnFailure=)
 #
 # Configuration: COMPARTMENT_ID from /opt/cra/vault.env (written by vault-setup.sh);
 # optional BACKUP_BUCKET (default cra-backups) and OCI_REGION (default ap-hyderabad-1).
@@ -85,6 +87,42 @@ EOF
     --endpoint "https://telemetry-ingestion.$REGION.oraclecloud.com" > /dev/null
   rm -f "$f"
   log "health_up=$value"
+  # A full disk stops the index, the databases and Docker itself: warn well before.
+  local used
+  used=$(df -P "$APP_DIR" 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}')
+  if [[ ${used:-0} =~ ^[0-9]+$ ]] && ((used >= ${DISK_ALERT_PCT:-90})); then
+    alert "disk" "rag.vexibit.com: VM disk ${used}% full" \
+      "The disk holding $APP_DIR is ${used}% full. On the VM: df -h; sudo du -xh --max-depth=2 $APP_DIR/data | sort -h | tail; docker system df"
+  fi
+}
+
+# Email the owner through the cra-alerts topic (found by name, as cra-a1-retry does), at
+# most once per key every 12 hours so an hourly failure is one email, not twelve.
+alert() {
+  local key=$1 title=$2 body=$3 stamp topic
+  mkdir -p "$STATE"
+  stamp="$STATE/alert-${key//[^A-Za-z0-9._-]/_}"
+  if [[ -n $(find "$stamp" -mmin -$((${ALERT_EVERY_MIN:-720})) 2>/dev/null) ]]; then
+    log "alert $key already sent recently"
+    return 0
+  fi
+  topic=$(oci_ ons topic list --compartment-id "$COMPARTMENT_ID" --all \
+    --query "data[?name=='cra-alerts'].\"topic-id\" | [0]" --raw-output 2>/dev/null || true)
+  if [[ -z $topic || $topic == null ]]; then
+    log "no cra-alerts topic: $title not emailed"
+    return 0
+  fi
+  if oci_ ons message publish --topic-id "$topic" --title "$title" --body "$body" >/dev/null; then
+    touch "$stamp"
+    log "emailed: $title"
+  fi
+}
+
+notify_failure() {
+  local unit=${1:-}
+  [[ $unit =~ ^cra-[a-z0-9-]+\.service$ ]] || { log "not a cra unit: $unit"; exit 2; }
+  alert "$unit" "rag.vexibit.com: $unit failed" \
+    "$unit failed at $(date -u '+%Y-%m-%d %H:%M') UTC. On the VM: systemctl status $unit; journalctl -u $unit -n 100 --no-pager"
 }
 
 backup() {
@@ -246,7 +284,8 @@ deploy/cra-run.sh:/usr/local/bin/cra-run deploy/sudoers-cra-run:/etc/sudoers.d/c
 deploy/systemd/cra-discover.service:/etc/systemd/system/cra-discover.service \
 deploy/systemd/cra-discover.timer:/etc/systemd/system/cra-discover.timer \
 deploy/systemd/cra-selftest.service:/etc/systemd/system/cra-selftest.service \
-deploy/systemd/cra-selftest.timer:/etc/systemd/system/cra-selftest.timer"
+deploy/systemd/cra-selftest.timer:/etc/systemd/system/cra-selftest.timer \
+deploy/systemd/cra-failure@.service:/etc/systemd/system/cra-failure@.service"
 
 sync_config() {
   local pair src dst tmp units=0
@@ -411,11 +450,12 @@ update() {
 case ${1:-} in
   update) update ;;
   health) health ;;
+  notify-failure) notify_failure "${2:-}" ;;
   backup) backup ;;
   list-backups) list_backups ;;
   restore) restore "${2:-}" ;;
   sync-cert) sync_cert ;;
   sync-config) sync_config ;;
   reload-caddy) reload_caddy ;;
-  *) echo "usage: cra-ops update|health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy" >&2; exit 2 ;;
+  *) echo "usage: cra-ops update|health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy|notify-failure <unit>" >&2; exit 2 ;;
 esac

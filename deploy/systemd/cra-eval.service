@@ -2,6 +2,8 @@
 Description=Rebuild the index if a source was uploaded, then the examples and the eval, each only when due
 Wants=network-online.target
 After=network-online.target docker.service
+# A failure emails the owner (cra-ops notify-failure).
+OnFailure=cra-failure@%n.service
 
 [Service]
 Type=oneshot
