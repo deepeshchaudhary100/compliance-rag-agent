@@ -134,3 +134,32 @@ def refresh_sources(
                     links[source.id] = url
             rows.append(row)
     return rows
+
+
+FAILED = ("error", "blocked")
+
+
+def new_failures(rows: list[dict], state: dict) -> tuple[list[dict], list[dict]]:
+    """Rows that started failing since the last run, and ones that recovered.
+
+    A blocked or erroring source is alerted once, not every day: state["failing"] keeps
+    what failed last time. Nothing here retries differently or works around a block (bot
+    protection is the site's decision); the owner reads the alert and decides.
+    """
+    before = set(state.get("failing", []))
+    now: set[str] = set()
+    started = []
+    for r in rows:
+        key = f"{r['source']}|{r.get('file') or r.get('url', '')}"
+        if r.get("status") in FAILED:
+            now.add(key)
+            if key not in before:
+                started.append(r)
+    checked = {f"{r['source']}|{r.get('file') or r.get('url', '')}" for r in rows}
+    recovered_keys = (before - now) & checked
+    recovered = [
+        r for r in rows if f"{r['source']}|{r.get('file') or r.get('url', '')}" in recovered_keys
+    ]
+    # A source not checked this run (removed, or its file missing) keeps its old mark.
+    state["failing"] = sorted(now | (before - checked))
+    return started, recovered

@@ -96,3 +96,65 @@ def test_extra_pdfs_are_refreshed_too_and_errors_are_reported(tmp_path):
         [_src()], tmp_path, Web({_src().url: (200, {}, PDF_V1)}), state, sleep=lambda s: None
     )
     assert state["files"][_src().url]["sha256"] == hashlib.sha256(PDF_V1).hexdigest()
+
+
+def test_a_blocked_check_is_alerted_once_and_its_recovery_noted(tmp_path):
+    from cra.corpus.refresh import new_failures
+
+    (tmp_path / "rbi-x.pdf").write_bytes(PDF_V1)
+    page_html = b"<html>challenge</html>"
+    web = Web({_src().url: (200, {}, page_html)})  # bot protection serves a web page
+    state = {}
+    rows = refresh_sources([_src()], tmp_path, web, state, sleep=lambda s: None)
+    assert rows[0]["status"] == "blocked"
+    assert (tmp_path / "rbi-x.pdf").read_bytes() == PDF_V1  # stored copy kept
+    started, recovered = new_failures(rows, state)
+    assert [r["source"] for r in started] == ["rbi-x"] and recovered == []
+    # Next day, still blocked: no second alert.
+    rows = refresh_sources([_src()], tmp_path, web, state, sleep=lambda s: None)
+    assert new_failures(rows, state) == ([], [])
+    # Then it answers again: noted once as recovered, and the mark is cleared.
+    web.pages[_src().url] = (200, {}, PDF_V1)
+    rows = refresh_sources([_src()], tmp_path, web, state, sleep=lambda s: None)
+    started, recovered = new_failures(rows, state)
+    assert started == [] and [r["source"] for r in recovered] == ["rbi-x"]
+    assert state["failing"] == []
+
+
+def test_a_master_direction_page_that_fails_is_alerted(tmp_path):
+    from cra.corpus.refresh import new_failures
+
+    (tmp_path / "rbi-x.pdf").write_bytes(PDF_V1)
+    src = _src(page=PAGE, page_link=LINK)
+    web = Web({PAGE: (403, {}, b""), src.url: (304, {}, b"")})
+    state = {}
+    rows = refresh_sources([src], tmp_path, web, state, sleep=lambda s: None)
+    started, _ = new_failures(rows, state)
+    assert [(r["status"], r["detail"]) for r in started] == [("error", "page answered 403")]
+
+
+def test_refresh_email_lists_amendments_and_new_failures():
+    from scripts.discover import refresh_email_lines
+
+    rows = [
+        {
+            "source": "a",
+            "file": "a.pdf",
+            "url": "u1",
+            "status": "updated",
+            "detail": "9 KB",
+            "new_link": True,
+        },
+        {
+            "source": "b",
+            "file": "b.pdf",
+            "url": "u2",
+            "status": "blocked",
+            "detail": "a web page came back, not the PDF",
+            "new_link": False,
+        },
+    ]
+    text = "\n".join(refresh_email_lines(rows, [rows[1]], []))
+    assert "a: a.pdf was amended" in text and "New link on its page: u1" in text
+    assert "b b.pdf: blocked" in text and "not retried any other way" in text
+    assert refresh_email_lines(rows[1:], [], []) == []  # already alerted: nothing to send

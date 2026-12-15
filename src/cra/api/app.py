@@ -1,5 +1,6 @@
 """HTTP API and static UI."""
 
+import hashlib
 import json
 import secrets
 import time
@@ -12,7 +13,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -32,6 +33,36 @@ from cra.crosswalk import Crosswalk
 from cra.logging import configure_logging, get_logger, request_id_var
 
 STATIC = Path(__file__).parent / "static"
+# Linked from index.html with ?v=<content hash>, so a new image busts browser caches.
+VERSIONED_ASSETS = ("styles.css", "immersive.css", "app.js", "immersive.js")
+
+
+class RevalidatedStatic(StaticFiles):
+    """Static files that browsers revalidate (ETag -> 304) instead of guessing a lifetime.
+
+    Without Cache-Control, Safari (iOS above all) keeps serving an old styles.css after a
+    deploy. Fonts never change under the same name, so they are cached for a week.
+    """
+
+    def file_response(self, full_path, *args, **kwargs):
+        response = super().file_response(full_path, *args, **kwargs)
+        if "/fonts/" in str(full_path).replace("\\", "/"):
+            response.headers["Cache-Control"] = "public, max-age=604800"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+def versioned_index(static: Path = STATIC) -> str:
+    html = (static / "index.html").read_text()
+    for name in VERSIONED_ASSETS:
+        path = static / name
+        if path.exists():
+            v = hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+            html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={v}"')
+    return html
+
+
 DEMO_SNAPSHOT = Path(__file__).resolve().parents[3] / "samples" / "gcp_snapshot_demo.json"
 MAX_UPLOAD = 2 * 1024 * 1024
 RATE_LIMITED = "The model is rate-limited, try again in a minute"
@@ -1064,11 +1095,13 @@ def create_app(
             "snapshot": snapshot.model_dump(mode="json"),
         }
 
+    index_html = versioned_index()
+
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return HTMLResponse(index_html, headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", RevalidatedStatic(directory=STATIC), name="static")
     return app
 
 
