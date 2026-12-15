@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cra.access.mailer import build_mailer  # noqa: E402
 from cra.config import get_settings  # noqa: E402
-from cra.corpus.discover import Discoverer  # noqa: E402
+from cra.corpus.discover import MAX_BYTES, Discoverer  # noqa: E402
+from cra.corpus.http import GuardedGet  # noqa: E402
 from cra.corpus.models import load_sources  # noqa: E402
 from cra.corpus.proposals import make_decision_token, update_proposals  # noqa: E402
 from cra.corpus.publishers import load_publishers  # noqa: E402
@@ -31,16 +32,11 @@ def main() -> int:
         Path("publishers.yaml"), extra=settings.data_dir / "publishers-approved.yaml"
     )
     hosts = {d for p in publishers for d in p.domains}
-    client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True, timeout=60)
+    # Every redirect hop must stay on the publishers' hosts; bodies past MAX_BYTES are dropped.
+    guarded = GuardedGet(hosts, UA, timeout=60, max_bytes=MAX_BYTES)
 
     def get(url: str):
-        try:
-            resp = client.get(url)
-        except httpx.HTTPError:
-            return 0, {}, b""
-        if resp.url.host not in hosts:  # a redirect off the allow-list is not followed
-            return 0, {}, b""
-        return resp.status_code, dict(resp.headers), resp.content
+        return guarded(url)
 
     known = []
     for s in load_sources(Path("sources.yaml")):
@@ -112,16 +108,8 @@ def refresh(settings, out: Path, to: str | None) -> list[dict]:
         for u in [s.url, *s.extra_urls, s.page]:
             if u:
                 hosts.add(httpx.URL(u).host)
-    client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True, timeout=120)
-
-    def get(url: str, headers: dict):
-        try:
-            resp = client.get(url, headers=headers)
-        except httpx.HTTPError as exc:
-            return 0, {}, str(exc).encode()
-        if resp.url.host not in hosts:  # never follow a redirect to another site
-            return 0, {}, b""
-        return resp.status_code, dict(resp.headers), resp.content
+    # Never follows a redirect to another site, not even one hop; 64 MB at most per file.
+    get = GuardedGet(hosts, UA, timeout=120)
 
     state_file = out / "refresh-state.json"
     try:

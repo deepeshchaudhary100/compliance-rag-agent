@@ -3,29 +3,36 @@
 import sys
 from pathlib import Path
 
-import httpx
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cra.config import get_settings  # noqa: E402
 from cra.corpus.fetch import fetch_source  # noqa: E402
+from cra.corpus.http import FetchRefused, GuardedGet  # noqa: E402
 from cra.corpus.models import load_sources  # noqa: E402
 
-UA = {"User-Agent": "compliance-rag-agent/0.1 (portfolio project; contact via GitHub)"}
-
-
-def _get(url: str) -> bytes:
-    resp = httpx.get(url, headers=UA, follow_redirects=True, timeout=60)
-    resp.raise_for_status()
-    return resp.content
+UA = "compliance-rag-agent/0.1 (portfolio project; contact via GitHub)"
 
 
 def main() -> int:
     raw = get_settings().raw_dir
     raw.mkdir(parents=True, exist_ok=True)
+    sources = load_sources(Path("sources.yaml"))
+    # Redirects may lead to another public host (a CDN), never to a private address.
+    guarded = GuardedGet(None, UA, timeout=60)
+
+    def get(url: str) -> bytes:
+        status, _, body = guarded.fetch(url)
+        if status != 200:
+            raise FetchRefused(f"{url} answered {status}")
+        return body
+
     failed = False
-    for source in load_sources(Path("sources.yaml")):
-        for line in fetch_source(source, raw, _get):
+    for source in sources:
+        try:
+            lines = fetch_source(source, raw, get)
+        except Exception as exc:  # one unreachable source never stops the others
+            lines = [f"[fail] {source.id}: {type(exc).__name__}: {str(exc)[:200]}"]
+        for line in lines:
             print(line)
             failed |= line.startswith("[fail]")
     return 1 if failed else 0
