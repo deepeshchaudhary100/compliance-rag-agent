@@ -11,6 +11,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -26,6 +27,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from cra.access import routes as access_routes
 from cra.access.admin_password import RESET_TTL, AdminPassword
 from cra.access.store import AccessStore
+from cra.access.totp import TwoFactor, otpauth_uri
 from cra.agent.agent import Agent
 from cra.audit.fixes import propose_fix
 from cra.audit.rules import audit
@@ -72,6 +74,7 @@ DAILY_QUOTA = "The model's free daily quota is used up; try again tomorrow"
 BUSY = "The model is busy and did not answer in time; please try again in a minute"
 MAX_FAILED_LOGINS = 10
 FAILED_LOGIN_WINDOW = 300  # seconds
+OTP_SESSION_S = 12 * 3600  # an authenticator code is asked again after this
 NOT_READY = "Index not built; run make ingest"
 AUTH_NOT_CONFIGURED = (
     "Authentication is not configured: set BASIC_AUTH_USER and BASIC_AUTH_PASSWORD, "
@@ -321,6 +324,181 @@ def create_app(
             if user is None or user.email.strip().lower() not in settings.admin_email_set:
                 raise access_routes.AdminSignInRequired()
         require_auth(request, creds)
+        tf = get_two_factor()
+        if tf is not None and tf.enrolled() and not otp_fresh(request):
+            raise AdminCodeRequired()
+
+    # --- authenticator-app codes (TOTP) for the admin pages -------------------------
+
+    class AdminCodeRequired(Exception):
+        pass
+
+    @lru_cache(maxsize=1)
+    def get_two_factor() -> TwoFactor | None:
+        # The secret is encrypted with a key from SESSION_SECRET: without a fixed one,
+        # codes are not offered (a restart would make the secret unreadable).
+        if not settings.session_secret:
+            return None
+        return TwoFactor(settings.data_dir / "admin-2fa.db", settings.session_secret)
+
+    def otp_fresh(request: Request) -> bool:
+        mark = request.session.get("otp")
+        return (
+            isinstance(mark, dict)
+            and mark.get("uid") == request.session.get("uid")
+            and isinstance(mark.get("at"), (int, float))
+            and time.time() - mark["at"] < OTP_SESSION_S
+        )
+
+    @app.exception_handler(AdminCodeRequired)
+    async def admin_code_required(request: Request, exc: AdminCodeRequired):
+        path = request.url.path if request.method == "GET" else "/admin"
+        return RedirectResponse(f"/admin/code?next={quote(path)}", 303)
+
+    def _next_admin(next_path: str) -> str:
+        return next_path if access_routes._ADMIN_NEXT.match(next_path or "") else "/admin"
+
+    @app.get("/admin/code", include_in_schema=False)
+    def code_form(
+        request: Request,
+        creds: Annotated[HTTPBasicCredentials | None, Depends(basic)],
+        next: str = "/admin",
+    ):
+        require_owner_session(request)
+        require_auth(request, creds)
+        body = (
+            "<p>Enter the 6-digit code from your authenticator app, or one of your "
+            "recovery codes.</p><form method='post' action='/admin/code' class='request-form'>"
+            f"<input type='hidden' name='next' value='{html.escape(_next_admin(next))}'>"
+            "<label>Code<input name='code' inputmode='numeric' autocomplete='one-time-code' "
+            "required maxlength='20'></label><button type='submit'>Continue</button></form>"
+        )
+        return _no_store(access_routes._page("Authenticator code", body))
+
+    @app.post("/admin/code", include_in_schema=False)
+    def code_check(
+        request: Request,
+        creds: Annotated[HTTPBasicCredentials | None, Depends(basic)],
+        code: Annotated[str, Form()],
+        next: Annotated[str, Form()] = "/admin",
+    ):
+        access_routes.check_origin(settings, request)
+        require_owner_session(request)
+        require_auth(request, creds)
+        tf = get_two_factor()
+        ip = get_remote_address(request)
+        if tf is None or not tf.enrolled():
+            return RedirectResponse(_next_admin(next), 303)
+        if tf.locked():
+            raise HTTPException(429, "Too many wrong codes. Wait 5 minutes and try again.")
+        if not tf.verify(code):
+            get_access().log("admin", "admin_code_failed", "", ip)
+            return _no_store(
+                access_routes._page(
+                    "Wrong code",
+                    "<p>That code did not work. <a href='/admin/code'>Try again</a>.</p>",
+                    401,
+                )
+            )
+        request.session["otp"] = {"uid": request.session.get("uid"), "at": time.time()}
+        get_access().log("admin", "admin_code_ok", f"{tf.recovery_left()} recovery left", ip)
+        return RedirectResponse(_next_admin(next), 303)
+
+    @app.get("/admin/twofactor", include_in_schema=False)
+    def twofactor_page(request: Request, _: Annotated[None, Depends(require_admin)]):
+        tf = get_two_factor()
+        if tf is None:
+            body = "<p>Set SESSION_SECRET on the server to use authenticator codes.</p>"
+        elif tf.enrolled():
+            body = (
+                "<p>Authenticator codes are <b>on</b>. Recovery codes left: "
+                f"{tf.recovery_left()}.</p>"
+                "<form method='post' action='/admin/twofactor/disable' class='request-form'>"
+                "<label>Turn off: enter a current code<input name='code' "
+                "autocomplete='one-time-code' required maxlength='20'></label>"
+                "<button type='submit' class='secondary'>Turn off</button></form>"
+            )
+        else:
+            body = (
+                "<p>Authenticator codes are <b>off</b>. With them on, the admin pages ask "
+                "for a 6-digit code from an app such as Google Authenticator or Microsoft "
+                "Authenticator, after the password.</p>"
+                "<form method='post' action='/admin/twofactor/start'>"
+                "<button type='submit'>Set up an authenticator app</button></form>"
+            )
+        return _no_store(access_routes._page("Two-step sign-in", body))
+
+    @app.post("/admin/twofactor/start", include_in_schema=False)
+    def twofactor_start(request: Request, _: Annotated[None, Depends(require_admin)]):
+        access_routes.check_origin(settings, request)
+        tf = get_two_factor()
+        if tf is None or tf.enrolled():
+            return RedirectResponse("/admin/twofactor", 303)
+        import segno
+
+        secret = tf.start_enrolment()
+        account = settings.owner_email or settings.basic_auth_user or "admin"
+        qr = segno.make(otpauth_uri(secret, account), error="m").svg_inline(scale=5)
+        grouped = " ".join(secret[i : i + 4] for i in range(0, len(secret), 4))
+        body = (
+            "<p>1. Scan this with your authenticator app.</p>"
+            f"<div class='qr'>{qr}</div>"
+            f"<p>Or enter this key by hand: <code>{html.escape(grouped)}</code></p>"
+            "<form method='post' action='/admin/twofactor/confirm' class='request-form'>"
+            "<label>2. Enter the 6-digit code the app shows<input name='code' "
+            "inputmode='numeric' autocomplete='one-time-code' required maxlength='8'></label>"
+            "<button type='submit'>Turn on</button></form>"
+        )
+        get_access().log("admin", "admin_2fa_enrol_started", "", get_remote_address(request))
+        return _no_store(access_routes._page("Set up an authenticator app", body))
+
+    @app.post("/admin/twofactor/confirm", include_in_schema=False)
+    def twofactor_confirm(
+        request: Request,
+        _: Annotated[None, Depends(require_admin)],
+        code: Annotated[str, Form()],
+    ):
+        access_routes.check_origin(settings, request)
+        tf = get_two_factor()
+        codes = tf.confirm_enrolment(code) if tf is not None else None
+        if codes is None:
+            return _no_store(
+                access_routes._page(
+                    "Not turned on",
+                    "<p>That code did not match. <a href='/admin/twofactor'>Start again</a>; "
+                    "check that your phone's clock is set automatically.</p>",
+                    400,
+                )
+            )
+        request.session["otp"] = {"uid": request.session.get("uid"), "at": time.time()}
+        get_access().log("admin", "admin_2fa_on", "", get_remote_address(request))
+        items = "".join(f"<li><code>{html.escape(c)}</code></li>" for c in codes)
+        body = (
+            "<p>Authenticator codes are on. Save these recovery codes somewhere safe "
+            "(a password manager). Each works once if you lose your phone. They are "
+            f"not shown again.</p><ul>{items}</ul><p><a href='/admin'>Back to admin</a></p>"
+        )
+        return _no_store(access_routes._page("Recovery codes", body))
+
+    @app.post("/admin/twofactor/disable", include_in_schema=False)
+    def twofactor_disable(
+        request: Request,
+        _: Annotated[None, Depends(require_admin)],
+        code: Annotated[str, Form()],
+    ):
+        access_routes.check_origin(settings, request)
+        tf = get_two_factor()
+        if tf is None or not tf.enrolled() or not tf.verify(code):
+            return _no_store(
+                access_routes._page(
+                    "Still on",
+                    "<p>That code did not work. <a href='/admin/twofactor'>Back</a></p>",
+                    400,
+                )
+            )
+        tf.disable()
+        get_access().log("admin", "admin_2fa_off", "", get_remote_address(request))
+        return RedirectResponse("/admin/twofactor", 303)
 
     # --- forgotten admin password: a single-use link to the owner's address ---------
 
@@ -398,7 +576,13 @@ def create_app(
             "minlength='12'></label>"
             "<label>Repeat it<input type='password' name='confirm' "
             "autocomplete='new-password' required minlength='12'></label>"
-            "<button type='submit'>Set the new password</button></form>"
+            + (
+                "<label>Authenticator code (or a recovery code)<input name='code' "
+                "autocomplete='one-time-code' required maxlength='20'></label>"
+                if (tf := get_two_factor()) is not None and tf.enrolled()
+                else ""
+            )
+            + "<button type='submit'>Set the new password</button></form>"
         )
         return _no_store(access_routes._page("Set a new admin password", body))
 
@@ -408,11 +592,17 @@ def create_app(
         token: Annotated[str, Form()],
         password: Annotated[str, Form()],
         confirm: Annotated[str, Form()],
+        code: Annotated[str, Form()] = "",
     ):
         access_routes.check_origin(settings, request)
         require_owner_session(request)
         ip = get_remote_address(request)
-        if password != confirm:
+        tf = get_two_factor()
+        if tf is not None and tf.enrolled() and not tf.verify(code):
+            # An email alone is not enough once codes are on: a stolen mailbox cannot
+            # take over the admin pages.
+            error = "The authenticator code (or recovery code) did not work."
+        elif password != confirm:
             error = "The two passwords are different."
         else:
             error = get_admin_password().reset(token, password)
