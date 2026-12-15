@@ -9,3 +9,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
+    ignore:
+      # pyproject.toml requires Python <3.13: raise both together, by hand.
+      - dependency-name: python
+        versions: [">=3.13"]
