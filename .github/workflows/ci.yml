@@ -9,9 +9,13 @@ on:
 permissions:
   contents: read
 
+# Actions are pinned to commit SHAs (Dependabot keeps them current): the image job can
+# push the image the server deploys, so a moved tag must not change what runs here.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a PR replaces its run. On main a run is never cancelled half-way (it
+  # pushes the image and tells the server to deploy); a newer one waits its turn.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
@@ -21,12 +25,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           enable-cache: true
           cache-dependency-glob: pyproject.toml
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_wrapper: false
       - name: Install
@@ -37,7 +41,7 @@ jobs:
         run: .venv/bin/ruff check src tests scripts && .venv/bin/ruff format --check src tests scripts
       - name: Unit tests (includes terraform fmt check of generated fixes)
         run: .venv/bin/pytest -q
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.terraform.d/plugin-cache
           key: tf-plugins-${{ hashFiles('infra/oci/*.tf') }}
@@ -82,7 +86,7 @@ jobs:
       packages: write
       id-token: write  # OIDC token that /api/deploy-hook checks; no deploy secret anywhere
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
       - name: Does this change touch the image?
@@ -98,11 +102,11 @@ jobs:
           else
             echo "image=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.changes.outputs.image == 'true'
       - name: Build for scanning (amd64)
         if: steps.changes.outputs.image == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/amd64
@@ -117,14 +121,14 @@ jobs:
             image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress cra:scan
       - name: Log in to GHCR
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push amd64 (the image the VM runs; layers come from the cache)
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/amd64
@@ -146,13 +150,13 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$url" | jq -r .value)
           curl -fsS --retry 3 --retry-delay 10 --max-time 20 -X POST \
             -H "Authorization: Bearer $token" "$url/api/deploy-hook"
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
         # arm64 (Oracle's free Ampere VMs) is emulated and slow, so it is built after the
         # deploy: the amd64 VM gets the change in about 2 minutes instead of 6.
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
       - name: Push arm64
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/arm64
