@@ -930,6 +930,7 @@ def create_app(
         )
 
     @app.post("/api/deploy-hook", include_in_schema=False, status_code=202)
+    @rate
     def deploy_hook(request: Request):
         """CI on main says a new image is pushed; the VM's cra-deploy.path pulls it now."""
         nonlocal deploy_oidc
