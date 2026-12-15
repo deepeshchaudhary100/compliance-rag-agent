@@ -19,20 +19,95 @@ publishers:
 
   - id: gcp
     name: Google Cloud security documentation
-    domains: [cloud.google.com]
+    # Google moved its docs to docs.cloud.google.com (cloud.google.com/... now 301s there).
+    domains: [docs.cloud.google.com, cloud.google.com]
     licence: open
     licence_note: CC BY 4.0 (Google Cloud documentation)
     crawl:
       seeds:
-        - https://cloud.google.com/firewall/docs/firewalls
-        - https://cloud.google.com/storage/docs/public-access-prevention
-        - https://cloud.google.com/iam/docs/using-iam-securely
-        - https://cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys
-        - https://cloud.google.com/iap/docs/using-tcp-forwarding
+        - https://docs.cloud.google.com/firewall/docs/firewalls
+        - https://docs.cloud.google.com/storage/docs/public-access-prevention
+        - https://docs.cloud.google.com/iam/docs/using-iam-securely
+        - https://docs.cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys
+        - https://docs.cloud.google.com/iap/docs/using-tcp-forwarding
       # Security pages these link to (one level, no further crawling).
-      documents: '^https://cloud\.google\.com/(iam|vpc|firewall|storage|kms|iap|compute|logging|vpc-service-controls|secret-manager|resource-manager|security-command-center)/docs/[a-z0-9/_-]*(secur|best-practice|access|encrypt|key|audit|firewall|policy|permission|role)[a-z0-9/_-]*$'
+      documents: '^https://docs\.cloud\.google\.com/(iam|vpc|firewall|storage|kms|iap|compute|logging|vpc-service-controls|secret-manager|resource-manager|security-command-center)/docs/[a-z0-9/_-]*(secur|best-practice|access|encrypt|key|audit|firewall|policy|permission|role)[a-z0-9/_-]*$'
       depth: 0
     max_new_per_run: 5
+
+  # --- Beyond compliance: cloud, platform, DevSecOps, API and AI engineering. Small caps
+  # per run (the 1 GB VM keeps the index in memory; discovery stops adding at the cap). ---
+  - id: aws-waf
+    name: AWS Well-Architected Framework (security best practices)
+    domains: [docs.aws.amazon.com]
+    licence: open
+    licence_note: Public AWS documentation; fetched for search, not redistributed
+    crawl:
+      seeds:
+        - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec01.html
+        - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec03.html
+        - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec05.html
+      documents: '^https://docs\.aws\.amazon\.com/wellarchitected/latest/framework/sec_[a-z0-9_]+\.html$'
+      depth: 0
+    max_new_per_run: 2
+
+  - id: ms-learn
+    name: Microsoft Learn (cloud security benchmark, Sentinel, architecture patterns)
+    domains: [learn.microsoft.com]
+    licence: open
+    licence_note: Microsoft Learn documentation (CC BY 4.0)
+    crawl:
+      seeds:
+        - https://learn.microsoft.com/en-us/security/benchmark/azure/overview
+        - https://learn.microsoft.com/en-us/azure/architecture/microservices/design/patterns
+        - https://learn.microsoft.com/en-us/azure/sentinel/overview
+      documents: '^https://learn\.microsoft\.com/en-us/(security/benchmark/azure/mcsb-v2-[a-z-]+|azure/architecture/patterns/[a-z-]+|azure/sentinel/(best-practices|detect-threats-built-in|automation/automation|soc-optimization/soc-optimization-access))$'
+      depth: 0
+    max_new_per_run: 2
+
+  - id: kubernetes
+    name: Kubernetes documentation (security concepts)
+    domains: [kubernetes.io]
+    licence: open
+    licence_note: Kubernetes documentation (CC BY 4.0)
+    crawl:
+      seeds: [https://kubernetes.io/docs/concepts/security/security-checklist/]
+      documents: '^https://kubernetes\.io/docs/concepts/security/[a-z-]+/$'
+      depth: 0
+    max_new_per_run: 2
+
+  - id: dora
+    name: DORA capabilities (DevOps research)
+    domains: [dora.dev]
+    licence: open
+    licence_note: DORA (Google) research pages; fetched for search, not redistributed
+    crawl:
+      seeds: [https://dora.dev/capabilities/]
+      documents: '^https://dora\.dev/capabilities/[a-z-]+/$'
+      depth: 0
+    max_new_per_run: 1
+
+  - id: owasp-api
+    name: OWASP API Security Top 10
+    domains: [api-security.owasp.org]
+    licence: open
+    licence_note: OWASP (CC BY-SA 4.0)
+    crawl:
+      seeds: [https://api-security.owasp.org/editions/2023/en/0x11-t10/]
+      documents: '^https://api-security\.owasp\.org/editions/2023/en/0xa[0-9a]-[a-z-]+/$'
+      depth: 0
+    max_new_per_run: 2
+
+  - id: owasp-genai
+    name: OWASP Top 10 for LLM Applications
+    domains: [genai.owasp.org]
+    licence: open
+    licence_note: OWASP Gen AI Security Project (CC BY-SA 4.0)
+    crawl:
+      seeds: [https://genai.owasp.org/llm-top-10/]
+      documents: '^https://genai\.owasp\.org/llmrisk/llm[0-9]+-[a-z0-9-]+/$'
+      depth: 0
+    max_new_per_run: 2
 
   - id: enisa
     name: ENISA publications

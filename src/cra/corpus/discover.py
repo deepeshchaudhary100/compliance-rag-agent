@@ -27,6 +27,16 @@ AUTO_SOURCES = "sources-auto.yaml"
 STATE = ".discovery-state.json"  # hidden: not part of the reindex stamp
 MAX_BYTES = 40 * 1024 * 1024
 MAX_PAGES = 60  # pages opened per publisher per run
+# A publisher that moved its documents to a new host (same paths): a document found on the
+# new host is the one already indexed from the old host, updated in place, not a new one.
+HOST_MOVES = {"docs.cloud.google.com": "cloud.google.com"}
+
+
+def moved_from(url: str) -> str | None:
+    u = urlparse(url)
+    old = HOST_MOVES.get(u.netloc)
+    return u._replace(netloc=old).geturl() if old else None
+
 
 Get = Callable[[str], tuple[int, dict, bytes]]
 
@@ -169,8 +179,11 @@ class Discoverer:
                 docs, errors = self._crawl(pub)
                 row["errors"] += errors
                 for url in docs:
-                    if url in known:
+                    old = moved_from(url)
+                    if url in known or (old and old in known):
                         continue
+                    if old and old in by_url and url not in by_url:
+                        by_url[url] = {**by_url.pop(old), "url": url}
                     is_new = url not in by_url
                     if is_new and not allow_new:
                         row["skipped_full"] += 1

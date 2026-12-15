@@ -30,13 +30,161 @@ sources:
 
   - id: gcp-security
     name: Google Cloud security documentation (selected pages)
-    url: https://cloud.google.com/firewall/docs/firewalls
+    url: https://docs.cloud.google.com/firewall/docs/firewalls
     extra_urls:
-      - https://cloud.google.com/storage/docs/public-access-prevention
-      - https://cloud.google.com/iam/docs/using-iam-securely
-      - https://cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys
-      - https://cloud.google.com/iap/docs/using-tcp-forwarding
+      - https://docs.cloud.google.com/storage/docs/public-access-prevention
+      - https://docs.cloud.google.com/iam/docs/using-iam-securely
+      - https://docs.cloud.google.com/iam/docs/best-practices-for-managing-service-account-keys
+      - https://docs.cloud.google.com/iap/docs/using-tcp-forwarding
     licence: CC BY 4.0 (Google Cloud documentation)
+    fetch: auto
+    id_pattern: ''
+
+  # --- Cloud, platform, DevSecOps, MLOps and AI engineering: official vendor and standards
+  # pages (HTML, a handful each) so the agent answers design and practice questions well
+  # beyond compliance. Kept small: the 1 GB VM holds the index in memory. ---
+  - id: aws-security
+    name: AWS Well-Architected Framework, Security pillar, and API Gateway security
+    url: https://docs.aws.amazon.com/wellarchitected/latest/framework/sec01.html
+    extra_urls:
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec02.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec03.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec04.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec05.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec06.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec07.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec08.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec09.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec10.html
+      - https://docs.aws.amazon.com/wellarchitected/latest/framework/sec11.html
+      - https://docs.aws.amazon.com/apigateway/latest/developerguide/security-best-practices.html
+    licence: Public AWS documentation; fetched for search, not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: azure-mcsb
+    name: Microsoft cloud security benchmark v2 (Azure)
+    url: https://learn.microsoft.com/en-us/security/benchmark/azure/overview
+    extra_urls:
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-network-security
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-identity-management
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-privileged-access
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-data-protection
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-logging-threat-detection
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-incident-response
+      - https://learn.microsoft.com/en-us/security/benchmark/azure/mcsb-v2-posture-vulnerability-management
+    licence: Microsoft Learn documentation (CC BY 4.0); not redistributed here
+    fetch: auto
+    id_pattern: '[A-Z]{2}-\d{1,2}'
+
+  - id: siem-sentinel
+    name: Microsoft Sentinel SIEM overview
+    url: https://learn.microsoft.com/en-us/azure/sentinel/overview
+    licence: Microsoft Learn documentation (CC BY 4.0); not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: microservices-design
+    name: Azure Architecture Center, microservices architecture and design patterns
+    url: https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/microservices
+    extra_urls:
+      - https://learn.microsoft.com/en-us/azure/architecture/microservices/design/
+      - https://learn.microsoft.com/en-us/azure/architecture/microservices/design/patterns
+      - https://learn.microsoft.com/en-us/azure/architecture/microservices/model/microservice-boundaries
+      - https://learn.microsoft.com/en-us/azure/architecture/patterns/circuit-breaker
+      - https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling
+    licence: Microsoft Learn documentation (CC BY 4.0); not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: k8s-security
+    name: Kubernetes security concepts (checklist, Pod Security Standards, RBAC, secrets)
+    url: https://kubernetes.io/docs/concepts/security/security-checklist/
+    extra_urls:
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+      - https://kubernetes.io/docs/concepts/security/service-accounts/
+      - https://kubernetes.io/docs/concepts/security/controlling-access/
+    licence: Kubernetes documentation (CC BY 4.0); not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: openshift-scc
+    name: Red Hat OpenShift 4.18, security context constraints
+    url: https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/managing-pod-security-policies
+    licence: Red Hat documentation (CC BY-SA 3.0); not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: terraform-sensitive
+    name: HashiCorp Terraform, managing sensitive data in configuration and state
+    url: https://developer.hashicorp.com/terraform/language/manage-sensitive-data
+    licence: HashiCorp documentation; fetched for search, not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: nist-800-204d
+    name: NIST SP 800-204D, software supply chain security in DevSecOps CI/CD pipelines
+    url: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-204D.pdf
+    licence: US government work, not subject to copyright in the US (NIST asks for attribution)
+    fetch: auto
+    id_pattern: ''
+
+  - id: dora-capabilities
+    name: DORA capabilities (continuous delivery, deployment automation, observability, security)
+    url: https://dora.dev/capabilities/continuous-delivery/
+    extra_urls:
+      - https://dora.dev/capabilities/deployment-automation/
+      - https://dora.dev/capabilities/trunk-based-development/
+      - https://dora.dev/capabilities/monitoring-and-observability/
+      - https://dora.dev/capabilities/pervasive-security/
+    licence: DORA (Google) research pages; fetched for search, not redistributed here
+    fetch: auto
+    id_pattern: ''
+
+  - id: owasp-api-top10
+    name: OWASP API Security Top 10 (2023)
+    url: https://api-security.owasp.org/editions/2023/en/0x11-t10/
+    extra_urls:
+      - https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/
+      - https://api-security.owasp.org/editions/2023/en/0xa2-broken-authentication/
+      - https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/
+      - https://api-security.owasp.org/editions/2023/en/0xa7-server-side-request-forgery/
+    licence: OWASP (CC BY-SA 4.0); not redistributed here
+    fetch: auto
+    id_pattern: 'API\d{1,2}:2023'
+
+  - id: owasp-llm-top10
+    name: OWASP Top 10 for LLM Applications (2025)
+    url: https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+    extra_urls:
+      - https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/
+      - https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
+      - https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/
+      - https://genai.owasp.org/llmrisk/llm102025-unbounded-consumption/
+    licence: OWASP Gen AI Security Project (CC BY-SA 4.0); not redistributed here
+    fetch: auto
+    id_pattern: 'LLM\d{2}:2025'
+
+  - id: nist-ai-rmf
+    name: NIST AI 100-1, AI Risk Management Framework 1.0
+    url: https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf
+    licence: US government work, not subject to copyright in the US (NIST asks for attribution)
+    fetch: auto
+    id_pattern: ''
+
+  - id: mlops-gcp
+    name: Google Cloud, MLOps continuous delivery and automation pipelines in ML
+    url: https://docs.cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning
+    licence: CC BY 4.0 (Google Cloud documentation)
+    fetch: auto
+    id_pattern: ''
+
+  - id: nvidia-ai-infra
+    name: NVIDIA Hopper (H100) architecture in depth, and the GPU Operator for Kubernetes
+    url: https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/
+    extra_urls:
+      - https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/overview.html
+    licence: NVIDIA public documentation and technical blog; fetched for search, not redistributed here
     fetch: auto
     id_pattern: ''
 

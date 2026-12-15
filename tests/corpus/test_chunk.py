@@ -70,7 +70,7 @@ def test_no_id_source():
 
 def test_load_sources():
     sources = load_sources(Path("sources.yaml"))
-    assert len(sources) == 10
+    assert len(sources) == 24
     assert [s.id for s in sources if s.fetch == "manual"] == ["pci-dss-v4"]
 
 
