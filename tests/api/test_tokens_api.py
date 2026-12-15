@@ -104,3 +104,30 @@ def test_bearer_skips_origin_check_but_cookie_does_not(env):
     assert c.post("/api/chat", json={"question": "hi"}, headers=evil).status_code == 403
     r = bearer(app, token).post("/api/chat", json={"question": "hi"}, headers=evil)
     assert r.status_code == 200  # no cookie is involved, so there is nothing to forge
+
+
+def test_the_website_revokes_with_post_because_the_waf_drops_delete(env):
+    app, _, signed_in = env
+    c, _ = signed_in()
+    token = c.post("/api/tokens", json={"name": "phone"}).json()["token"]
+    tid = c.get("/api/tokens").json()["tokens"][0]["id"]
+    api = bearer(app, token)
+    assert api.post("/api/chat", json={"question": "hi"}).status_code == 200
+    # Another site cannot revoke it through the user's cookie.
+    evil = c.post(f"/api/tokens/{tid}/revoke", headers={"Origin": "https://evil.example"})
+    assert evil.status_code == 403
+    # A bearer token cannot revoke tokens either (only the signed-in website can).
+    assert api.post(f"/api/tokens/{tid}/revoke").status_code == 403
+    r = c.post(f"/api/tokens/{tid}/revoke", headers={"Origin": "https://rag.example"})
+    assert r.status_code == 204, r.text
+    assert c.get("/api/tokens").json()["tokens"] == []
+    assert api.post("/api/chat", json={"question": "hi"}).status_code == 401
+    assert c.post(f"/api/tokens/{tid}/revoke").status_code == 404  # already revoked
+
+
+def test_the_ui_uses_only_methods_the_waf_lets_through():
+    import re
+    from pathlib import Path
+
+    js = (Path(__file__).parents[2] / "src/cra/api/static/app.js").read_text()
+    assert not re.search(r'method:\s*"(DELETE|PUT|PATCH)"', js)

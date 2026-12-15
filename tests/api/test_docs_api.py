@@ -74,6 +74,10 @@ def test_upload_list_delete(env):
     assert [d["id"] for d in c.get("/api/docs").json()["docs"]] == [doc["id"]]
     assert c.delete(f"/api/docs/{doc['id']}").status_code == 204
     assert c.get("/api/docs").json()["docs"] == []
+    # The website deletes with POST (the WAF in front of the app drops DELETE).
+    doc = upload(c).json()
+    assert c.post(f"/api/docs/{doc['id']}/delete").status_code == 204
+    assert c.get("/api/docs").json()["docs"] == []
 
 
 def test_other_user_cannot_list_or_delete(env):
@@ -83,6 +87,7 @@ def test_other_user_cannot_list_or_delete(env):
     doc = upload(a).json()
     assert b.get("/api/docs").json()["docs"] == []
     assert b.delete(f"/api/docs/{doc['id']}").status_code == 404
+    assert b.post(f"/api/docs/{doc['id']}/delete").status_code == 404
     assert len(a.get("/api/docs").json()["docs"]) == 1
 
 

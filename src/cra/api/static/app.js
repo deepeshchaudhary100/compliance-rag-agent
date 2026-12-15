@@ -710,7 +710,7 @@ async function renderDocs() {
     const del = el("button", { class: "secondary", type: "button" }, "Delete");
     del.addEventListener("click", async () => {
       if (!confirm(`Delete ${d.name}? This cannot be undone.`)) return;
-      const r = await fetch(`/api/docs/${d.id}`, { method: "DELETE" });
+      const r = await fetch(`/api/docs/${d.id}/delete`, { method: "POST" });
       if (!r.ok) banner("error", await errorText(r));
       renderDocs();
     });
@@ -731,7 +731,7 @@ async function renderTokens() {
     const del = el("button", { class: "secondary", type: "button" }, "Revoke");
     del.addEventListener("click", async () => {
       if (!confirm(`Revoke ${t.name}? Anything using it stops working.`)) return;
-      const r = await fetch(`/api/tokens/${t.id}`, { method: "DELETE" });
+      const r = await fetch(`/api/tokens/${t.id}/revoke`, { method: "POST" });
       if (!r.ok) banner("error", await errorText(r));
       renderTokens();
     });
