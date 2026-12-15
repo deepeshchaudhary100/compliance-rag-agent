@@ -1,9 +1,12 @@
 {
 	# Behind the OCI load balancer: take the client IP from X-Forwarded-For only when the
 	# request comes from inside the VCN, and serve the site certificate when the load
-	# balancer connects without SNI.
+	# balancer connects without SNI. Strict: the right-most address that is not a trusted
+	# proxy is the client. The load balancer appends the real address to whatever
+	# X-Forwarded-For the client sent, so the left-most entry is whatever the client wants.
 	servers {
 		trusted_proxies static 10.0.0.0/16
+		trusted_proxies_strict
 	}
 	default_sni {$DEFAULT_SNI}
 }
@@ -15,10 +18,15 @@
 	header {
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
+		# HTTPS only (Caddy redirects port 80); this host only, not other vexibit.com names.
+		Strict-Transport-Security "max-age=31536000"
 		Referrer-Policy same-origin
 		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; form-action 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
 		-Server
 	}
+	# Every reverse_proxy sets X-Forwarded-For to the one address Caddy resolved: the app
+	# (uvicorn --forwarded-allow-ips '*') takes the left-most entry as the client, and the
+	# per-IP rate limit and failed-login lockout must count real clients, not a header.
 	# Source PDFs the owner uploads on /admin/usage (PCI DSS is ~5-10 MB); 3 MB elsewhere.
 	# Separate handle blocks: two matched request_body directives at the top level adapt
 	# to a single 3 MB limit (seen with caddy adapt on the VM).
@@ -26,13 +34,16 @@
 		request_body {
 			max_size 64MB
 		}
-		reverse_proxy app:8000
+		reverse_proxy app:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle /api/chat/stream {
 		request_body {
 			max_size 3MB
 		}
 		reverse_proxy app:8000 {
+			header_up X-Forwarded-For {client_ip}
 			flush_interval -1
 		}
 	}
@@ -40,6 +51,8 @@
 		request_body {
 			max_size 3MB
 		}
-		reverse_proxy app:8000
+		reverse_proxy app:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 }
