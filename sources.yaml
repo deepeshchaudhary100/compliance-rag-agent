@@ -1,5 +1,7 @@
 # Public sources for the knowledge base. Files are downloaded into data/raw/
 # by scripts/fetch_corpus.py and are never committed to this repository.
+# PDFs are re-checked daily (src/cra/corpus/refresh.py): an amended file replaces the
+# stored one; `page` + `page_link` name the page that links to the current version.
 sources:
   - id: nist-800-53r5
     name: NIST SP 800-53 Rev. 5, Security and Privacy Controls
@@ -22,6 +24,8 @@ sources:
     url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/107MDITGOVERNANCE3303572008604C67AC25B84292D85567.PDF
     licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
     fetch: auto
+    page: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12562
+    page_link: 'https://rbidocs\.rbi\.org\.in/rdocs/notification/PDFs/[A-Za-z0-9]+\.PDF'
     id_pattern: '\d{1,2}(?=\.)'
 
   - id: gcp-security
@@ -43,6 +47,8 @@ sources:
     url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/82MDPPIS2708202181CF0A6FCD1B47B88CAE8E92A228B160.PDF
     licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
     fetch: auto
+    page: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12156
+    page_link: 'https://rbidocs\.rbi\.org\.in/rdocs/notification/PDFs/[A-Za-z0-9]+\.PDF'
     id_pattern: '\d{1,2}(?=\.)'
 
   - id: rbi-pa
@@ -51,6 +57,8 @@ sources:
     url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/141MD7D7F25DEBF1F48449E20D685E4B014E5.PDF
     licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
     fetch: auto
+    page: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12896
+    page_link: 'https://rbidocs\.rbi\.org\.in/rdocs/notification/PDFs/[A-Za-z0-9]+\.PDF'
     id_pattern: '\d{1,2}(?=\.)'
 
   - id: rbi-dpsc
@@ -59,6 +67,8 @@ sources:
     url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/MD7493544C24B5FC47D0AB12798C61CDB56F.PDF
     licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
     fetch: auto
+    page: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12032
+    page_link: 'https://rbidocs\.rbi\.org\.in/rdocs/notification/PDFs/[A-Za-z0-9]+\.PDF'
     id_pattern: '\d{1,2}(?=\.)'
 
   - id: rbi-pso-cyber
@@ -67,6 +77,8 @@ sources:
     url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/475MDA65A2A40240B4510BB6301A33C9ECBFE.PDF
     licence: Public regulatory document published by the Reserve Bank of India; not redistributed here
     fetch: auto
+    page: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13751
+    page_link: 'https://rbidocs\.rbi\.org\.in/rdocs/notification/PDFs/[A-Za-z0-9]+\.PDF'
     id_pattern: '\d{1,2}(?=\.)'
 
   # --- NPCI rails. The full UPI procedural guidelines are for members only; these are

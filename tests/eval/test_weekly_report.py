@@ -72,3 +72,43 @@ def test_report_is_sent_after_the_weekly_selftest():
     svc = (root / "deploy/systemd/cra-selftest.service").read_text()
     assert svc.index("--selftest") < svc.index("--report")
     assert "--report)" in (root / "deploy/run-eval.sh").read_text()
+
+
+def test_report_lists_amended_and_blocked_indexed_documents(tmp_path):
+    import json
+
+    from cra.eval.weekly_report import build_report
+
+    (tmp_path / "discovery").mkdir()
+    (tmp_path / "discovery" / "report.json").write_text(
+        json.dumps(
+            {
+                "publishers": {},
+                "sources_refresh": [
+                    {
+                        "source": "rbi-ppi",
+                        "file": "rbi-ppi.pdf",
+                        "status": "updated",
+                        "detail": "900 KB",
+                        "new_link": True,
+                    },
+                    {
+                        "source": "npci-upi",
+                        "file": "npci-upi.pdf",
+                        "status": "blocked",
+                        "detail": "a web page came back",
+                    },
+                    {
+                        "source": "rbi-pa",
+                        "file": "rbi-pa.pdf",
+                        "status": "unchanged",
+                        "detail": "not modified",
+                    },
+                ],
+            }
+        )
+    )
+    _, body = build_report(tmp_path, [])
+    assert "Indexed PDFs re-checked: 3, 1 unchanged" in body
+    assert "rbi-ppi rbi-ppi.pdf: updated (new link on its page)" in body
+    assert "npci-upi npci-upi.pdf: blocked" in body

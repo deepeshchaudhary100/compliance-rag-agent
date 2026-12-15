@@ -39,6 +39,17 @@ def build_report(data_dir: Path, outcomes: list[dict]) -> tuple[str, str]:
                 bits.append(f"{row['skipped_full']} skipped: index at its size limit")
             bits += [f"error: {e}" for e in row.get("errors", [])]
             lines.append(f"- {pid}: " + ("; ".join(bits) if bits else "nothing new"))
+        refreshed = disc.get("sources_refresh") or []
+        notable = [r for r in refreshed if r.get("status") != "unchanged"]
+        lines.append(
+            f"Indexed PDFs re-checked: {len(refreshed)}, "
+            f"{sum(r.get('status') == 'unchanged' for r in refreshed)} unchanged"
+        )
+        for r in notable:
+            extra = " (new link on its page)" if r.get("new_link") else ""
+            lines.append(
+                f"- {r['source']} {r.get('file', '')}: {r['status']}{extra} - {r.get('detail', '')}"
+            )
         if disc.get("proposed_publishers"):
             lines.append(
                 "Proposed new sources (see the approval email): "

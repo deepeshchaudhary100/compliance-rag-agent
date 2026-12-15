@@ -1,7 +1,8 @@
-"""Weekly: find new and changed documents from the trusted publishers in publishers.yaml.
+"""Daily: find new and changed documents from the trusted publishers in publishers.yaml.
 
 New open documents land in data/raw/ (+ data/raw/sources-auto.yaml) and are indexed by
 the next hourly run; licensed documents are watched and a new version is emailed.
+Then re-checks the PDFs of sources.yaml (amended in place or behind a new link).
 Writes data/discovery/report.json (kept for the weekly learning report).
 """
 
@@ -19,6 +20,7 @@ from cra.corpus.discover import Discoverer  # noqa: E402
 from cra.corpus.models import load_sources  # noqa: E402
 from cra.corpus.proposals import make_decision_token, update_proposals  # noqa: E402
 from cra.corpus.publishers import load_publishers  # noqa: E402
+from cra.corpus.refresh import refresh_sources  # noqa: E402
 
 UA = "compliance-rag-agent/0.1 (+https://rag.vexibit.com; weekly document check)"
 
@@ -71,6 +73,10 @@ def main() -> int:
             to, "rag.vexibit.com: new version of a licensed standard", "\n".join(news)
         )
 
+    # Indexed PDFs amended in place, or moved behind a new link on their page.
+    report["sources_refresh"] = refresh(settings, out, to)
+    (out / "report.json").write_text(json.dumps(report, indent=2))
+
     # Official sites that trusted documents keep linking to: proposed once, by email.
     proposals = update_proposals(out / "proposals.json", discoverer.outbound, known_hosts=hosts)
     report["proposed_publishers"] = [p["host"] for p in proposals]
@@ -97,6 +103,50 @@ def main() -> int:
             + "\n".join(lines),
         )
     return 0
+
+
+def refresh(settings, out: Path, to: str | None) -> list[dict]:
+    sources = load_sources(Path("sources.yaml"))
+    hosts = set()
+    for s in sources:
+        for u in [s.url, *s.extra_urls, s.page]:
+            if u:
+                hosts.add(httpx.URL(u).host)
+    client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True, timeout=120)
+
+    def get(url: str, headers: dict):
+        try:
+            resp = client.get(url, headers=headers)
+        except httpx.HTTPError as exc:
+            return 0, {}, str(exc).encode()
+        if resp.url.host not in hosts:  # never follow a redirect to another site
+            return 0, {}, b""
+        return resp.status_code, dict(resp.headers), resp.content
+
+    state_file = out / "refresh-state.json"
+    try:
+        state = json.loads(state_file.read_text())
+    except (OSError, ValueError):
+        state = {}
+    rows = refresh_sources(sources, settings.raw_dir, get, state)
+    state_file.write_text(json.dumps(state, indent=2))
+    changed = [r for r in rows if r["status"] == "updated"]
+    if changed and to:
+        lines = []
+        for r in changed:
+            line = (
+                f"- {r['source']}: {r['file']} was amended ({r['detail']}); re-indexed next hour."
+            )
+            if r["new_link"]:
+                line += (
+                    f"\n  New link on its page: {r['url']}\n  Update `url:` for "
+                    f"{r['source']} in sources.yaml so a fresh install fetches it."
+                )
+            lines.append(line)
+        build_mailer(settings).send(
+            to, "rag.vexibit.com: an indexed document was amended", "\n".join(lines)
+        )
+    return rows
 
 
 if __name__ == "__main__":
