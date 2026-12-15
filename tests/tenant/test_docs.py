@@ -92,3 +92,15 @@ def test_rejects_corrupt_pdf(docs):
 def test_name_is_sanitised(docs):
     doc = docs.add(1, "../../etc/<script>pw.md", POLICY)
     assert "/" not in doc.name and "<" not in doc.name
+
+
+def test_user_at_the_document_limit_costs_no_parsing(tmp_path, monkeypatch):
+    import cra.tenant.docs as docs_mod
+
+    docs = DocStore(tmp_path / "d.db", FakeEmbedder(), DocLimits(max_docs=1))
+    docs.add(1, "a.md", POLICY)
+    parsed = []
+    monkeypatch.setattr(docs_mod, "extract_text", lambda *a: parsed.append(a) or "text")
+    with pytest.raises(DocError, match="up to 1"):
+        docs.add(1, "b.pdf", b"%PDF-1.7 big")
+    assert parsed == []

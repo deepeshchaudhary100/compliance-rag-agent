@@ -29,15 +29,22 @@ class GitHubOIDC:
         fetch_jwks: Callable[[], dict] = _fetch_jwks,
         cache_s: float = 3600,
         clock: Callable[[], float] = time.time,
+        min_refresh_s: float = 60,
     ):
         self._fetch = fetch_jwks
         self._cache_s = cache_s
+        # A token with an unknown key ID asks for a refetch; anyone can send one, so a
+        # refetch happens at most this often (GitHub rotates keys far less often).
+        self._min_refresh_s = min_refresh_s
         self._clock = clock
         self._keys = None
         self._fetched = 0.0
 
     def _key_set(self, refresh: bool = False):
-        if refresh or self._keys is None or self._clock() - self._fetched > self._cache_s:
+        age = self._clock() - self._fetched
+        if refresh and self._keys is not None and age < self._min_refresh_s:
+            return self._keys
+        if refresh or self._keys is None or age > self._cache_s:
             self._keys = JsonWebKey.import_key_set(self._fetch())
             self._fetched = self._clock()
         return self._keys
@@ -62,5 +69,10 @@ class GitHubOIDC:
                 if "kid" not in str(exc).lower() and "key" not in str(exc).lower():
                     break
             except (ValueError, TypeError) as exc:
+                # authlib raises ValueError("Key not found") for an unknown key ID: GitHub
+                # may have rotated its keys since they were cached, so refetch once.
+                if not refresh and "key" in str(exc).lower():
+                    last = exc
+                    continue
                 raise ValueError(f"malformed token: {exc}") from exc
         raise ValueError(str(last))

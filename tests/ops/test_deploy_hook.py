@@ -113,3 +113,53 @@ def test_disabled_without_deploy_repo(tmp_path):
     )
     c = TestClient(app, base_url=AUD)
     assert post(c, token()).status_code == 404
+
+
+def test_unknown_key_id_refetches_github_keys_at_most_once_a_minute():
+    calls = []
+    now = [1000.0]
+
+    def counted():
+        calls.append(now[0])
+        return jwks()
+
+    oidc = GitHubOIDC(fetch_jwks=counted, clock=lambda: now[0])
+    stranger = JsonWebKey.generate_key("RSA", 2048, is_private=True, options={"kid": "zz"})
+    forged = jwt.encode({"alg": "RS256", "kid": "zz"}, {"iss": GITHUB_ISSUER}, stranger).decode()
+
+    def refused():
+        with pytest.raises(ValueError):
+            oidc.verify(forged, AUD, REPO, "refs/heads/main")
+
+    refused()
+    assert len(calls) == 1  # keys fetched just now: no refetch
+    now[0] += 61
+    for _ in range(5):
+        refused()
+    assert len(calls) == 2  # GitHub may have rotated: one refetch, not one per request
+    now[0] += 61
+    refused()
+    assert len(calls) == 3
+
+
+def test_rotated_key_is_picked_up_without_waiting_for_the_cache():
+    current = {"keys": [OTHER.as_dict(is_private=False)]}  # an old key, same kid
+    rotated = JsonWebKey.generate_key("RSA", 2048, is_private=True, options={"kid": "k2"})
+    now = [1000.0]
+    oidc = GitHubOIDC(fetch_jwks=lambda: current, clock=lambda: now[0])
+    oidc._key_set()  # cached before GitHub rotated
+    current = {"keys": [rotated.as_dict(is_private=False)]}
+    tok = jwt.encode(
+        {"alg": "RS256", "kid": "k2"},
+        {
+            "iss": GITHUB_ISSUER,
+            "aud": AUD,
+            "repository": REPO,
+            "ref": "refs/heads/main",
+            "event_name": "push",
+            "exp": int(now[0]) + 300,
+        },
+        rotated,
+    ).decode()
+    now[0] += 120
+    assert oidc.verify(tok, AUD, REPO, "refs/heads/main")["repository"] == REPO

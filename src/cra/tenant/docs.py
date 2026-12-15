@@ -125,9 +125,10 @@ class DocStore:
         name = safe_name(name)
         if len(data) > self.limits.max_bytes:
             raise DocError(f"The file is larger than {self.limits.max_bytes // (1024 * 1024)} MB")
-        text = extract_text(name, data)
+        # The cheap check first: a user at the limit costs no PDF parsing.
         if len(self.list(user_id)) >= self.limits.max_docs:
             raise DocError(f"You can keep up to {self.limits.max_docs} documents; delete one first")
+        text = extract_text(name, data)
         source = Source(id="doc", name=name, url="", licence="user", fetch="manual")
         pieces = chunk_document(source, text)
         if len(pieces) > self.limits.max_chunks:
