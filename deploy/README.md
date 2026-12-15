@@ -147,6 +147,12 @@ Moves the secrets out of `/opt/cra/.env` into OCI Vault (Always Free); see [ADR 
 
 Rotate a secret: add a new version in the Console (Identity & Security → Vault → cra-vault → Secrets), then `sudo /usr/local/bin/cra-vault-secrets fetch --force && docker compose up -d`.
 
+## Admin password and authenticator codes
+
+- **Forgot the admin password:** sign in on the site with the owner Google/GitHub account, open `/admin/forgot`, and a single-use link (30 minutes) goes to `OWNER_EMAIL`. The new password replaces `BASIC_AUTH_PASSWORD` from then on.
+- **From the VM instead** (no email needed): `cd /opt/cra && sudo docker compose exec app python -m cra.access.admin_cli set-password`. It asks twice without echoing and stores only a hash. `... admin_cli status` shows what is in use.
+- **Authenticator codes (2FA):** turn them on at `/admin/twofactor` (scan the QR with Google or Microsoft Authenticator, save the 8 recovery codes). The admin pages then ask for a code once per session (12 hours), and an email reset also needs a code or a recovery code. Lost the phone and the recovery codes: `... admin_cli disable-2fa`, then set it up again. The secret is encrypted with `SESSION_SECRET`; changing that secret turns codes off in effect, so run `disable-2fa` and enrol again after rotating it.
+
 ## Monitoring, alerts and backups
 
 Apply [`infra/oci`](../infra/oci/README.md) (Terraform, Always Free resources), then install the timers on the VM:

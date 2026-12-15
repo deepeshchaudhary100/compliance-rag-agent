@@ -29,6 +29,9 @@ server = [
   "slowapi>=0.1.9",
   "authlib>=1.3",
   "itsdangerous>=2.2",
+  # Authenticator-app codes: the secret is encrypted at rest (Fernet), the QR is an SVG.
+  "cryptography>=42",
+  "segno>=1.6",
 ]
 dev = ["pytest>=8.2", "ruff>=0.5", "mcp>=2.3"]
 # CPU embedding for scripts/embed_ab.py (A/B vs Gemini embedding; needs >= 4 GB RAM).

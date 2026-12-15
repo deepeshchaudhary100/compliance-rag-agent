@@ -56,6 +56,16 @@ class AdminPassword:
             return False
         return hmac.compare_digest(_hash_password(password, row[0]), row[1])
 
+    def set_directly(self, password: str) -> None:
+        """For the owner's server command (admin_cli), which needs shell access to the VM."""
+        if len(password) < MIN_LENGTH:
+            raise ValueError(f"Use at least {MIN_LENGTH} characters.")
+        with self._lock, self._db:
+            self._store(password)
+            self._db.execute(
+                "UPDATE admin_reset SET used_at = ? WHERE used_at IS NULL", (self.clock(),)
+            )
+
     def _store(self, password: str) -> None:
         salt = secrets.token_bytes(16)
         self._db.execute(
