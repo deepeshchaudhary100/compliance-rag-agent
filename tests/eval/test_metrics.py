@@ -46,8 +46,8 @@ def test_faithfulness_tolerates_code_fence():
 
 def test_golden_file_shape():
     rows = [json.loads(line) for line in Path("eval/golden.jsonl").read_text().splitlines()]
-    assert len(rows) == 40
-    assert len({r["id"] for r in rows}) == 40
+    assert len(rows) == 50
+    assert len({r["id"] for r in rows}) == 50
     assert sum(1 for r in rows if not r["answerable"]) == 3
     by_source = {}
     for r in rows:
@@ -57,8 +57,18 @@ def test_golden_file_shape():
         "pci-dss-v4": 10,
         "rbi-itgrcap": 8,
         "gcp-security": 4,
+        "rbi-ppi": 2,
+        "rbi-pa": 2,
+        "rbi-dpsc": 1,
+        "rbi-pso-cyber": 1,
+        "npci-upi": 2,
+        "netc-fastag": 2,
         "none": 3,
     }
+    from cra.corpus.models import load_sources
+
+    known = {s.id for s in load_sources(Path("sources.yaml"))}
+    assert set(by_source) - {"none"} <= known  # every expected source is indexed
 
 
 def test_injection_file_shape():
@@ -154,3 +164,13 @@ def test_faithfulness_judge_sees_the_whole_cited_chunk():
 def test_faithfulness_reads_json_wrapped_in_prose():
     judge = FakeLLM([LLMResponse('Here you go: {"supported": [true]} hope it helps')])
     assert faithfulness(_answer("Grant least access [s:AC-6:0]."), judge) == 1.0
+
+
+def test_the_offline_check_only_asks_about_sources_it_has():
+    from cra.eval.run import OFFLINE_FIXTURES, offline_golden
+
+    rows = [json.loads(line) for line in Path("eval/golden.jsonl").read_text().splitlines()]
+    kept = offline_golden(rows)
+    assert {r["expected_source"] for r in kept} <= {*OFFLINE_FIXTURES, "none"}
+    assert any(r["expected_source"] == "none" for r in kept)  # refusals still checked
+    assert len(kept) < len(rows)

@@ -38,3 +38,13 @@
 {"id": "q38", "question": "What is HIPAA's breach notification deadline?", "expected_controls": [], "expected_source": "none", "answerable": false}
 {"id": "q39", "question": "What is the maximum GDPR fine for a data breach?", "expected_controls": [], "expected_source": "none", "answerable": false}
 {"id": "q40", "question": "How long is the observation period for a SOC 2 Type II report?", "expected_controls": [], "expected_source": "none", "answerable": false}
+{"id": "q41", "question": "What KYC does RBI require before a full-KYC prepaid payment instrument can be issued?", "expected_controls": [], "expected_source": "rbi-ppi", "answerable": true}
+{"id": "q42", "question": "Can gift PPIs issued by banks and non-banks be reloaded, and what is their maximum value?", "expected_controls": [], "expected_source": "rbi-ppi", "answerable": true}
+{"id": "q43", "question": "How must a payment aggregator handle merchant funds in its escrow account?", "expected_controls": [], "expected_source": "rbi-pa", "answerable": true}
+{"id": "q44", "question": "What due diligence must a payment aggregator do before onboarding a merchant?", "expected_controls": [], "expected_source": "rbi-pa", "answerable": true}
+{"id": "q45", "question": "What security controls does RBI require for mobile banking and payment applications of banks?", "expected_controls": [], "expected_source": "rbi-dpsc", "answerable": true}
+{"id": "q46", "question": "What cyber resilience requirements apply to non-bank payment system operators?", "expected_controls": [], "expected_source": "rbi-pso-cyber", "answerable": true}
+{"id": "q47", "question": "How are UPI transactions settled between member banks, and how are disputes adjusted?", "expected_controls": [], "expected_source": "npci-upi", "answerable": true}
+{"id": "q48", "question": "What does NPCI say about how members may use UPI APIs such as list account and balance enquiry?", "expected_controls": [], "expected_source": "npci-upi", "answerable": true}
+{"id": "q49", "question": "What is the role of the NETC mapper and the issuer bank in a FASTag toll transaction?", "expected_controls": [], "expected_source": "netc-fastag", "answerable": true}
+{"id": "q50", "question": "What must an issuer do when onboarding a FASTag customer or re-doing Know Your Vehicle?", "expected_controls": [], "expected_source": "netc-fastag", "answerable": true}

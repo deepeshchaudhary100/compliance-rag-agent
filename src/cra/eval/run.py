@@ -74,17 +74,25 @@ def _load(path: str) -> list[dict]:
     return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
 
 
+OFFLINE_FIXTURES = {
+    "nist-800-53r5": "nist_excerpt.txt",
+    "pci-dss-v4": "pci_excerpt.txt",
+    "gcp-security": "gcp_excerpt.txt",
+}
+
+
+def offline_golden(golden: list[dict]) -> list[dict]:
+    """The offline check (CI) has excerpts of a few sources only: questions about other
+    sources could never be found there, so they are left to the real eval."""
+    return [r for r in golden if r["expected_source"] in {*OFFLINE_FIXTURES, "none"}]
+
+
 def build_offline_store(tmp: Path) -> IndexStore:
     fixtures = Path("tests/corpus/fixtures")
-    files = {
-        "nist-800-53r5": "nist_excerpt.txt",
-        "pci-dss-v4": "pci_excerpt.txt",
-        "gcp-security": "gcp_excerpt.txt",
-    }
     chunks = []
     for source in load_sources(Path("sources.yaml")):
-        if source.id in files:
-            chunks += chunk_document(source, (fixtures / files[source.id]).read_text())
+        if source.id in OFFLINE_FIXTURES:
+            chunks += chunk_document(source, (fixtures / OFFLINE_FIXTURES[source.id]).read_text())
     store = IndexStore(tmp, FakeEmbedder())
     store.build(chunks)
     return store
@@ -427,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     modes = args.modes.split(",")
     golden, injections = _load("eval/golden.jsonl"), _load("eval/injection.jsonl")
+    if args.offline:
+        golden = offline_golden(golden)
     NUMERIC.clear()
 
     tmp = tempfile.TemporaryDirectory()
