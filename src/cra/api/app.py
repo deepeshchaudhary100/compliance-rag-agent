@@ -923,6 +923,7 @@ def create_app(
             "older than 7 days. If every model is out of quota it pauses and resumes next "
             "hour from its checkpoint.</small></p>"
         )
+        learning = _learning_html(settings.data_dir, esc)
         body = (
             "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
             "<link rel='stylesheet' href='/static/styles.css'></head><body class='page'>"
@@ -932,6 +933,7 @@ def create_app(
             "then is used again by itself. Order: the eval and examples chain, strong Gemini "
             f"first. Search embeddings use Gemini embedding.</p>{chain}"
             f"<h1>Latest eval</h1>{latest}{sources_html}"
+            f"<h1>Learning</h1>{learning}"
             "<h1>Usage, last 14 days</h1>"
             "<h2>Model calls</h2><table><thead><tr><th>Day</th><th>Model</th><th>Calls</th>"
             "<th>Input tokens</th><th>Output tokens</th><th>Cost (if priced)</th></tr></thead>"
@@ -944,6 +946,38 @@ def create_app(
             "</body></html>"
         )
         return HTMLResponse(body)
+
+    def _learning_html(data_dir: Path, esc) -> str:
+        """Discovery, self-test and the retrieval settings in use, from the files the daily
+        jobs write (the same text as the weekly email, without the chat part)."""
+        from datetime import UTC, datetime
+
+        from cra.eval.weekly_report import build_report
+
+        _, text = build_report(data_dir, [])
+        text = text.split("== Chat", 1)[0].rstrip()
+        runs = []
+        for label, path in (
+            ("Discovery", data_dir / "discovery" / "report.json"),
+            ("Self-test", data_dir / "selftest" / "report.json"),
+        ):
+            if path.exists():
+                when = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+                runs.append(f"{label} last ran {when:%Y-%m-%d %H:%M} UTC")
+            else:
+                runs.append(f"{label} has not run yet")
+        try:
+            tuning = json.loads((data_dir / "tuning.json").read_text())
+            in_use = ", ".join(f"{k} {v}" for k, v in sorted(tuning.items()))
+        except (OSError, ValueError):
+            in_use = "default retrieval settings (pool 20, rrf_k 60)"
+        return (
+            f"<p>{esc('; '.join(runs))}. In use: {esc(in_use)}.</p>"
+            f"<pre>{esc(text)}</pre>"
+            "<p><small>Discovery runs daily (HTTP only). The self-test is checked daily and "
+            "runs when the index changed or a week has passed; settings are adopted only if "
+            "the golden set does not get worse. The report email goes out weekly.</small></p>"
+        )
 
     def doc_owner(who: access_routes.Caller, request: Request) -> int:
         if who.kind == "user" and who.user is not None:

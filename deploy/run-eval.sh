@@ -142,16 +142,31 @@ case ${1:-} in
     docker compose run --rm -T app python scripts/discover.py </dev/null
     exit 0 ;;
   --selftest)
-    # Weekly: questions from the index itself; retrieval settings adopted only when the
-    # golden set does not get worse. Retrieval only (no answer or judge models).
+    # Checked daily, run when the index changed since the last self-test (new or updated
+    # documents) or the last one is a week old: an unchanged index would only be re-asked
+    # the same kind of questions. Questions from the index itself; retrieval settings
+    # adopted only when the golden set does not get worse. Retrieval only.
     cd /opt/cra
+    last=data/selftest/report.json
+    if [[ -f $last && -z $(find data/index -maxdepth 2 -newer "$last" -print -quit 2>/dev/null) &&
+      -n $(find "$last" -mtime -7 2>/dev/null) ]]; then
+      echo "self-test not due: index unchanged since the last run ($(date -r "$last" -u +%F))"
+      exit 0
+    fi
     exec 9>/run/cra-eval.lock
     flock -w 3600 9 || { echo "eval/reindex busy for an hour; self-test next week" >&2; exit 0; }
     docker compose run --rm -T app python scripts/selftest.py </dev/null
     exit 0 ;;
   --report)
+    # The learning report email goes out at most once a week, however often this runs.
     cd /opt/cra
-    docker compose run --rm -T app python scripts/weekly_report.py </dev/null || true
+    sent=data/discovery/report-sent
+    if [[ -n $(find "$sent" -mtime -6 2>/dev/null) ]]; then
+      echo "report not due: sent $(date -r "$sent" -u +%F)"; exit 0
+    fi
+    if docker compose run --rm -T app python scripts/weekly_report.py </dev/null; then
+      mkdir -p data/discovery && touch "$sent"
+    fi
     exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
   --if-due)

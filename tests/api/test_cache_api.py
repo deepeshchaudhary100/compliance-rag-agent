@@ -395,3 +395,26 @@ def test_streaming_chat_answers_a_cached_question_at_once(env):
     c.post("/api/chat", json={"question": "What is SC-7?"})
     events = _events(c.post("/api/chat/stream", json={"question": "What is SC-7?"}))
     assert events[-1]["type"] == "answer" and events[-1]["cached"] is True
+
+
+def test_usage_page_shows_learning_progress(env, tmp_path):
+    import json
+
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "<h1>Learning</h1>" in page and "no discovery run yet" in page
+    assert "default retrieval settings" in page
+    (tmp_path / "selftest").mkdir()
+    (tmp_path / "selftest" / "report.json").write_text(
+        json.dumps(
+            {
+                "questions": 40,
+                "scored": [{"hit5": 0.9, "mrr": 0.7}],
+                "per_source_hit5": {"nist": 0.9},
+            }
+        )
+    )
+    (tmp_path / "tuning.json").write_text('{"pool": 30, "rrf_k": 40}')
+    page = admin.get("/admin/usage").text
+    assert "40 questions: hit@5 90%" in page and "pool 30" in page and "Self-test last ran" in page

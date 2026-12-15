@@ -1,8 +1,8 @@
 [Unit]
-Description=Weekly document discovery (publishers.yaml)
+Description=Daily document discovery (publishers.yaml; HTTP only, no model quota)
 
 [Timer]
-OnCalendar=Sun *-*-* 22:40:00 UTC
+OnCalendar=*-*-* 22:40:00 UTC
 Persistent=true
 RandomizedDelaySec=15min
 
