@@ -17,6 +17,10 @@ class Source(BaseModel):
     id_pattern: str = ""
     # Extra pages for multi-page HTML sources (fetched and concatenated).
     extra_urls: list[str] = []
+    # A page that links to the current version of the main document, and a regex for that
+    # link (RBI puts an amended Master Direction behind a new link). Checked daily.
+    page: str = ""
+    page_link: str = ""
 
 
 class Chunk(BaseModel):
