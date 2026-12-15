@@ -276,7 +276,8 @@ def install(
         )
         body = (
             "<p>This page is for the site owner. Sign in with the owner account; "
-            "the admin password is asked after that.</p>"
+            "the admin password is asked after that. Forgot it? After signing in, open "
+            "<a href='/admin/forgot'>/admin/forgot</a> for a reset link by email.</p>"
             f"{links}<p><small>Signing in means you accept the "
             "<a href='/terms'>Terms</a> and <a href='/privacy'>Privacy Policy</a>."
             "</small></p>"
