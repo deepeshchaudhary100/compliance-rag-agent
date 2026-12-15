@@ -42,3 +42,11 @@ def test_policy_lets_only_this_vm_run_commands_sent_to_it():
     tf = (ROOT / "infra/oci/main.tf").read_text()
     assert "instance-agent-command-execution-family" in tf
     assert "request.instance.id = target.instance.id" in tf
+
+
+def test_status_asks_health_through_caddy_not_the_unpublished_app_port():
+    script = (ROOT / "deploy/cra-run.sh").read_text()
+    compose = (ROOT / "docker-compose.yml").read_text()
+    assert '"8000:8000"' not in compose  # the app is only exposed to Caddy
+    assert "127.0.0.1:8000" not in script
+    assert '--resolve "$domain:443:127.0.0.1"' in script

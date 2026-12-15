@@ -7,11 +7,19 @@ set -uo pipefail
 APP_DIR=/opt/cra
 case ${1:-} in
   status)
-    for u in cra-eval.service cra-eval.timer cra-reindex.path cra-update.timer cra-a1-retry.timer; do
+    for u in cra-eval.service cra-eval.timer cra-reindex.path cra-update.timer cra-a1-retry.timer \
+      cra-health.timer cra-backup.timer cra-discover.timer cra-selftest.timer cra-cert.timer; do
       printf '%-22s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null)"
     done
     docker ps --format '{{.Names}} {{.Status}}'
-    curl -fsS --max-time 5 http://127.0.0.1:8000/healthz 2>/dev/null || echo "healthz: no answer"
+    # The app's port 8000 is not published on the host: ask through Caddy, like cra-ops health.
+    domain=$(sed -n 's/^DOMAIN=//p' "$APP_DIR/.env" 2>/dev/null | tail -1 | tr -d '"'"'"' ')
+    if [[ -n $domain ]]; then
+      curl -fsS --max-time 10 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" 2>/dev/null \
+        || echo "healthz: no answer"
+    else
+      curl -fsS --max-time 10 http://127.0.0.1/healthz 2>/dev/null || echo "healthz: no answer"
+    fi
     echo
     ls -la "$APP_DIR/data/eval" "$APP_DIR/data/index" 2>/dev/null | grep -v embed_cache
     head -c 2000 "$APP_DIR/data/eval/results.md" 2>/dev/null ;;

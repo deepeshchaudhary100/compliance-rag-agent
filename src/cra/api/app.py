@@ -993,6 +993,11 @@ def create_app(
         tmp = raw / f".{source_id}.upload"
         tmp.write_bytes(data)
         tmp.replace(raw / f"{source_id}.pdf")
+        # cra-ops backup keeps uploaded PDFs: the server cannot fetch them again by itself.
+        listed = raw / ".uploaded"
+        names = listed.read_text().split() if listed.exists() else []
+        if f"{source_id}.pdf" not in names:
+            listed.write_text("\n".join([*names, f"{source_id}.pdf"]) + "\n")
         (raw / "reindex-requested").touch()
         log.info("source_uploaded", source=source_id, bytes=len(data))
         return {
