@@ -2,8 +2,9 @@
 # Day-2 operations on the VM, all with the VM's own identity (instance principal, no keys).
 #
 #   cra-ops health            post health_up=1/0 to OCI Monitoring (namespace cra_app)
-#   cra-ops backup            consistent copies of the SQLite databases and the embedding
-#                             cache -> one .tar.gz in Object Storage (daily/<UTC time>.tar.gz)
+#   cra-ops backup            consistent copies of the SQLite databases, the embedding
+#                             cache, the owner's decisions and uploaded source PDFs
+#                             -> one .tar.gz in Object Storage (daily/<UTC time>.tar.gz)
 #   cra-ops list-backups      object names in the backup bucket
 #   cra-ops sync-cert         copy Caddy's certificate for $DOMAIN into OCI Certificates
 #                             (certificate "cra-tls"), used by the load balancer listener
@@ -30,7 +31,12 @@ REPO_RAW=${REPO_RAW:-https://raw.githubusercontent.com/deepeshchaudhary100/compl
 STATE=${STATE:-/var/lib/cra-ops}
 CERT_NAME=${CERT_NAME:-cra-tls}
 DBS="app.db docs.db ops.db"
-EXTRAS="index/embed_cache.jsonl examples.json"
+# Small files that cost quota or the owner's time to make again: approved publishers
+# (email decisions), adopted retrieval tuning, the last eval results.
+EXTRAS="index/embed_cache.jsonl examples.json publishers-approved.yaml tuning.json eval/results.json eval/results.md"
+# Source PDFs the server cannot fetch again by itself: manual sources (licence click) and
+# every PDF uploaded on /admin/usage (the app lists them in data/raw/.uploaded).
+MANUAL_RAW=${MANUAL_RAW:-pci-dss-v4.pdf}
 
 STAGE=""
 cleanup() { [[ -n $STAGE ]] && rm -rf "$STAGE" "$STAGE.tar.gz"; return 0; }
@@ -102,6 +108,12 @@ PY
     # can be rebuilt from it, so it is not backed up.
     [[ -f $DATA/$name ]] && cp "$DATA/$name" "$stage/$(basename "$name")"
   done
+  local pdf
+  for pdf in $MANUAL_RAW $(cat "$DATA/raw/.uploaded" 2>/dev/null || true); do
+    [[ $pdf =~ ^[A-Za-z0-9._-]+\.pdf$ && -f $DATA/raw/$pdf ]] || continue
+    mkdir -p "$stage/raw"
+    cp "$DATA/raw/$pdf" "$stage/raw/$pdf"
+  done
   if [[ -z $(ls -A "$stage") ]]; then
     log "nothing to back up in $DATA"
     return 0
@@ -132,14 +144,27 @@ restore() {
     --name "$object" --file "$stage/backup.tar.gz" > /dev/null
   mkdir -p "$stage/files"
   tar -xzf "$stage/backup.tar.gz" -C "$stage/files" --no-same-owner
+  local restored=()
   for f in "$stage"/files/*; do
     case $(basename "$f") in
       *.db) rm -f "$DATA/$(basename "$f")"-wal "$DATA/$(basename "$f")"-shm
-            cp "$f" "$DATA/" ;;
-      embed_cache.jsonl) mkdir -p "$DATA/index"; cp "$f" "$DATA/index/" ;;
-      examples.json) cp "$f" "$DATA/" ;;
+            cp "$f" "$DATA/"; restored+=("$DATA/$(basename "$f")") ;;
+      embed_cache.jsonl) mkdir -p "$DATA/index"; cp "$f" "$DATA/index/"
+            restored+=("$DATA/index" "$DATA/index/embed_cache.jsonl") ;;
+      examples.json|publishers-approved.yaml|tuning.json)
+            cp "$f" "$DATA/"; restored+=("$DATA/$(basename "$f")") ;;
+      results.json|results.md) mkdir -p "$DATA/eval"; cp "$f" "$DATA/eval/"
+            restored+=("$DATA/eval" "$DATA/eval/$(basename "$f")") ;;
+      raw)
+        mkdir -p "$DATA/raw"; restored+=("$DATA/raw")
+        for pdf in "$f"/*.pdf; do
+          [[ -f $pdf && $(basename "$pdf") =~ ^[A-Za-z0-9._-]+\.pdf$ ]] || continue
+          cp "$pdf" "$DATA/raw/"; restored+=("$DATA/raw/$(basename "$pdf")")
+        done ;;
     esac
   done
+  # The app runs as uid 10001 and owns data/: files restored by root must stay writable.
+  ((${#restored[@]})) && chown --reference="$DATA" "${restored[@]}" 2>/dev/null || true
   log "restored $object into $DATA; now run: cd $APP_DIR && docker compose up -d --force-recreate app"
 }
 

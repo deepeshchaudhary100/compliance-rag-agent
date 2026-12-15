@@ -189,6 +189,11 @@ def test_owner_uploads_a_missing_source_pdf_and_a_reindex_is_requested(env, tmp_
     assert r.status_code == 200, r.text
     assert (tmp_path / "raw" / "pci-dss-v4.pdf").read_bytes() == pdf
     assert (tmp_path / "raw" / "reindex-requested").exists()
+    # Listed once for cra-ops backup, however often it is uploaded.
+    admin.post("/admin/sources/pci-dss-v4", files={"file": ("pci.pdf", pdf, "application/pdf")})
+    admin.post("/admin/sources/rbi-itgrcap", files={"file": ("r.pdf", pdf, "application/pdf")})
+    listed = (tmp_path / "raw" / ".uploaded").read_text().split()
+    assert listed == ["pci-dss-v4.pdf", "rbi-itgrcap.pdf"]
 
 
 def test_source_upload_refuses_non_pdf_and_unknown_sources(env, tmp_path):

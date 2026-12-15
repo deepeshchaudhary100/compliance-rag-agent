@@ -228,3 +228,35 @@ def test_sync_writes_the_caddyfile_in_place():
     body = SCRIPT.read_text()
     sync = body[body.index("sync_config() {") : body.index("ensure_units() {")]
     assert 'cat "$tmp" >"$dst"' in sync and '"$APP_DIR/Caddyfile" && -f $dst' in sync
+
+
+def test_backup_keeps_owner_decisions_tuning_eval_and_uploaded_pdfs(env):
+    run, app, store = env
+    data = app / "data"
+    (data / "publishers-approved.yaml").write_text("publishers: []\n")
+    (data / "tuning.json").write_text('{"pool": 30}')
+    (data / "eval").mkdir()
+    (data / "eval" / "results.json").write_text('{"run": "r1"}')
+    (data / "raw").mkdir()
+    (data / "raw" / "pci-dss-v4.pdf").write_bytes(b"%PDF-1.7 pci")  # manual source
+    (data / "raw" / "rbi-pa.pdf").write_bytes(b"%PDF-1.7 rbi")  # uploaded on /admin/usage
+    (data / "raw" / "nist-800-53r5.pdf").write_bytes(b"%PDF-1.7 nist")  # fetched again freely
+    (data / "raw" / ".uploaded").write_text("rbi-pa.pdf\n../../etc/passwd\n")
+    r = run("backup")
+    assert r.returncode == 0, r.stderr
+    (obj,) = run("list-backups").stdout.split()
+    with tarfile.open(store / obj) as tar:
+        names = set(tar.getnames())
+    assert {"publishers-approved.yaml", "tuning.json", "results.json"} <= names
+    assert {"raw/pci-dss-v4.pdf", "raw/rbi-pa.pdf"} <= names
+    assert "raw/nist-800-53r5.pdf" not in names
+    assert not any("passwd" in n for n in names)
+
+    for f in ("publishers-approved.yaml", "tuning.json", "eval/results.json", "raw/rbi-pa.pdf"):
+        (data / f).unlink()
+    r = run("restore", obj)
+    assert r.returncode == 0, r.stderr
+    assert (data / "publishers-approved.yaml").read_text() == "publishers: []\n"
+    assert (data / "tuning.json").read_text() == '{"pool": 30}'
+    assert (data / "eval" / "results.json").read_text() == '{"run": "r1"}'
+    assert (data / "raw" / "rbi-pa.pdf").read_bytes() == b"%PDF-1.7 rbi"
