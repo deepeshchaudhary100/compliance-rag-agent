@@ -498,3 +498,34 @@ def test_admin_emails_separate_from_owner_mailbox(env):
     oauth.next = Identity("google", "o1", OWNER, "Owner", None)
     sign_in(c)  # OWNER_EMAIL alone no longer opens admin once ADMIN_EMAILS is set
     assert c.get("/admin", headers=ADMIN).status_code == 403
+
+
+def test_quota_released_when_the_model_times_out(env):
+    import time
+
+    c, access, agent, uid = approved_client(env, limit=1, chat_timeout_s=0.2)
+
+    class Slow:
+        def run(self, question, snapshot=None):
+            time.sleep(0.5)
+            return AgentAnswer(text="late", citations=[], findings=[], fixes=[], trace=[])
+
+    agent.run = Slow().run
+    assert c.post("/api/chat", json={"question": "x"}).status_code == 503
+    from cra.access.routes import today
+
+    assert access.used_today(uid, today()) == 0  # the timeout gave the question back
+
+
+def test_owner_emails_for_access_requests_are_capped_per_day(env):
+    c, access, oauth, mail, agent = env(access_request_emails_per_day=1)
+    sign_in(c)
+    assert request_access(c).status_code == 200
+    owner_mails = [m for m in mail.sent if m[0] == OWNER]
+    assert len(owner_mails) == 1
+    oauth.next = Identity("github", "h2", "bo@example.com", "Bo", None)
+    c2 = TestClient(c.app, base_url="https://rag.example")
+    sign_in(c2)
+    assert request_access(c2).status_code == 200  # still recorded for /admin
+    assert len([m for m in mail.sent if m[0] == OWNER]) == 1
+    assert len(access.pending_requests()) == 2

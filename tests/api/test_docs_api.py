@@ -143,3 +143,19 @@ def test_signed_in_owner_whose_browser_also_sends_admin_basic_auth_sees_their_do
         ).status_code
         == 200
     )
+
+
+def test_daily_upload_cap_saves_embedding_quota(env):
+    client_for, docs, agent, app = env
+    c = client_for("asha@example.com", "a")
+    for i in range(3):
+        r = upload(c, name=f"p{i}.md")
+        assert r.status_code == 200, r.text
+        c.post(f"/api/docs/{r.json()['id']}/delete")  # delete and re-upload loop
+    for _ in range(7):
+        assert upload(c).status_code == 200
+        c.post(f"/api/docs/{c.get('/api/docs').json()['docs'][0]['id']}/delete")
+    r = upload(c)
+    assert r.status_code == 429 and "10 documents a day" in r.json()["detail"]
+    other = client_for("bo@example.com", "b")
+    assert upload(other).status_code == 200  # the cap is per user

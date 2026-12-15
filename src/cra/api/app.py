@@ -814,7 +814,11 @@ def create_app(
                     "cached": True,
                 }
 
-        if quota_user is not None and remaining == 0:
+        # Counted before the agent runs, in one SQL statement: parallel requests cannot all
+        # see the same count and go past the limit. Given back if no answer comes.
+        if quota_user is not None and not get_access().reserve_usage(
+            quota_user.id, day, quota_user.daily_limit
+        ):
             get_ledger().outcome("quota", day)
             raise HTTPException(
                 429,
@@ -824,6 +828,7 @@ def create_app(
         import contextvars
         from concurrent.futures import TimeoutError as FutureTimeout
 
+        answered = False
         try:
             extra = {"docs": docs} if docs is not None else {}
             if on_event is not None:
@@ -846,6 +851,12 @@ def create_app(
             get_ledger().outcome("llm_unavailable", day)
             daily = "perday" in str(exc).lower().replace(" ", "")
             raise HTTPException(503, DAILY_QUOTA if daily else RATE_LIMITED) from exc
+        else:
+            answered = True
+        finally:
+            if quota_user is not None and not answered:
+                # Only answered questions count; a model outage does not use the quota.
+                get_access().release_usage(quota_user.id, day)
         log.info("agent_trace", request_id=rid, trace=answer.trace)
         get_ledger().record_trace(answer.trace, day)
         get_ledger().outcome("answered", day)
@@ -853,9 +864,7 @@ def create_app(
         if key is not None and answer.text != DONT_KNOW:
             get_cache().put(key, result)
         if quota_user is not None:
-            # Only answered questions count; a model outage does not use the quota.
-            get_access().add_usage(quota_user.id, day)
-            remaining = quota_user.remaining(used + 1)
+            remaining = quota_user.remaining(get_access().used_today(quota_user.id, day))
         return {
             **result,
             "crosswalk": _crosswalk_for(result),
@@ -1368,6 +1377,15 @@ def create_app(
         from cra.tenant.docs import DocError
 
         uid = doc_owner(who, request)
+        day = access_routes.today()
+        if get_access().count_log("doc_upload", day, actor=f"user:{uid}") >= (
+            settings.doc_uploads_per_day
+        ):
+            raise HTTPException(
+                429,
+                f"You can upload {settings.doc_uploads_per_day} documents a day. "
+                + access_routes.QUOTA_RESET,
+            )
         limit = get_docs().limits.max_bytes
         data = await file.read(limit + 1)
         try:

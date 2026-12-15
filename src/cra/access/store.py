@@ -363,6 +363,37 @@ class AccessStore:
             (user_id, day.isoformat()),
         )
 
+    def reserve_usage(self, user_id: int, day: date, limit: int | None) -> bool:
+        """Count one question now, before it is answered, if the user is under limit.
+
+        One SQL statement checks and increments, so parallel requests cannot all read the
+        same count and go past the limit. False: the limit is used up (nothing counted).
+        """
+        with self._lock, self._db:
+            if limit is None:
+                cur = self._db.execute(
+                    "INSERT INTO usage (user_id, day, count) VALUES (?, ?, 1)"
+                    " ON CONFLICT (user_id, day) DO UPDATE SET count = count + 1",
+                    (user_id, day.isoformat()),
+                )
+            elif limit <= 0:
+                return False
+            else:
+                cur = self._db.execute(
+                    "INSERT INTO usage (user_id, day, count) VALUES (?, ?, 1)"
+                    " ON CONFLICT (user_id, day) DO UPDATE SET count = count + 1"
+                    " WHERE count < ?",
+                    (user_id, day.isoformat(), limit),
+                )
+            return cur.rowcount == 1
+
+    def release_usage(self, user_id: int, day: date) -> None:
+        """Give back a reserved question that was not answered (model outage, timeout)."""
+        self._q(
+            "UPDATE usage SET count = count - 1 WHERE user_id = ? AND day = ? AND count > 0",
+            (user_id, day.isoformat()),
+        )
+
     # --- audit log -----------------------------------------------------------
 
     def log(self, actor: str, action: str, target: str | None = None, ip: str | None = None):
@@ -370,6 +401,19 @@ class AccessStore:
             "INSERT INTO audit_log (ts, actor, action, target, ip) VALUES (?, ?, ?, ?, ?)",
             (_now(), actor, action, target, ip),
         )
+
+    def count_log(self, action: str, day: date, actor: str | None = None) -> int:
+        """How many times `action` was logged on `day` (UTC), by `actor` if given."""
+        start = datetime(day.year, day.month, day.day, tzinfo=UTC).isoformat(timespec="seconds")
+        end = (datetime(day.year, day.month, day.day, tzinfo=UTC) + timedelta(days=1)).isoformat(
+            timespec="seconds"
+        )
+        sql = "SELECT COUNT(*) AS n FROM audit_log WHERE action = ? AND ts >= ? AND ts < ?"
+        args: tuple = (action, start, end)
+        if actor is not None:
+            sql += " AND actor = ?"
+            args += (actor,)
+        return self._q(sql, args)[0]["n"]
 
     def recent_log(self, n: int = 50) -> list[dict]:
         rows = self._q("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (n,))

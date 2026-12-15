@@ -109,6 +109,12 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     mail_from: str = "Compliance RAG Agent <noreply@notify.vexibit.com>"
     default_daily_limit: int = 10
+    # Owner emails for access requests per day (UTC); past it requests still wait on /admin.
+    # Anyone can open GitHub accounts, so this keeps a burst from flooding the inbox.
+    access_request_emails_per_day: int = 20
+    # Document uploads per signed-in user per day (UTC). Each one spends Gemini embedding
+    # quota (up to 300 chunks), the same free quota that embeds the standards.
+    doc_uploads_per_day: int = 10
     # Answers to the same question (no snapshot, no user documents) are reused this long.
     cache_ttl_hours: int = 168
     # Optional USD prices per million tokens, e.g. {"gemini-3.8-flash": [0.3, 2.5]}.
