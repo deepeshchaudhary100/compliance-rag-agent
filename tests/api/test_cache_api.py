@@ -483,7 +483,9 @@ def test_missing_files_are_listed_with_the_reason_and_upload_by_file_name(env, t
         files={"file": ("p.html", page_html, "text/html")},
     )
     assert r.status_code == 200 and (raw / "openshift-scc.html").read_bytes() == page_html
-    assert "owasp-api-top10-2.html" not in admin.get("/admin/usage").text
+    after = admin.get("/admin/usage").text
+    missing = after.split("Files the server could not download", 1)[-1]
+    assert "value='owasp-api-top10-2.html'" not in missing  # no longer asked for
 
 
 def test_usage_page_shows_the_embedding_model_and_index_progress(env, tmp_path):
