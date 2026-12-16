@@ -1,6 +1,7 @@
 """Parse downloaded sources, chunk them and build the search index."""
 
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -10,7 +11,8 @@ from cra.config import get_settings  # noqa: E402
 from cra.corpus.ingest import build_chunks  # noqa: E402
 from cra.corpus.models import load_sources  # noqa: E402
 from cra.index.store import IndexIncomplete, IndexStore  # noqa: E402
-from cra.llm.gemini import GeminiEmbedder  # noqa: E402
+from cra.llm.gemini import GeminiEmbedder, seconds_until_pacific_midnight  # noqa: E402
+from cra.ops.store import CooldownStore  # noqa: E402
 
 PARTIAL = 4
 
@@ -29,6 +31,10 @@ def main() -> int:
         return 1
     for source_id, n in Counter(c.source_id for c in chunks).items():
         print(f"[chunks] {source_id}: {n}")
+    # The embedding model's daily quota goes in the same cooldown table as the chat models,
+    # so /admin/usage shows it sitting out and when it is back.
+    cooldowns = CooldownStore(settings.data_dir / "ops.db")
+    embed_label = f"gemini:{settings.embed_model}"
     try:
         IndexStore(
             settings.index_dir,
@@ -37,7 +43,11 @@ def main() -> int:
         ).build(chunks)
     except IndexIncomplete as e:
         print(f"[partial] {e}; the rest is embedded on a later run")
+        reason = str(e)
+        if "429" in reason or "RESOURCE_EXHAUSTED" in reason.upper():
+            cooldowns.set(embed_label, time.time() + seconds_until_pacific_midnight(), reason[:300])
         return PARTIAL
+    cooldowns.set(embed_label, time.time(), "")  # back: no longer sitting out
     print(f"[ok] indexed {len(chunks)} chunks into {settings.index_dir}")
     return 0
 

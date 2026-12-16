@@ -1189,6 +1189,13 @@ def create_app(
                 return "user chat + eval and examples"
             return "user chat" if in_chat else "eval and examples only"
 
+        # The embedding model builds the index; it is not in the chat chain but has its own
+        # daily quota, which is what holds the eval back while the index is partial.
+        try:
+            part = json.loads((settings.index_dir / "partial.json").read_text())
+            index_note = f"{int(part['indexed']):,} of {int(part['total']):,} chunks"
+        except (OSError, ValueError, KeyError, TypeError):
+            part, index_note = None, ""
         rows = []
         for i, label in enumerate(order, start=1):
             c = cooling.get(label)
@@ -1202,7 +1209,26 @@ def create_app(
                 f"<tr><td>{i}</td><td>{esc(label)}</td><td>{esc(used_for(label))}</td>"
                 f"<td>{state}</td><td><small>{why}</small></td></tr>"
             )
+        embed_label = f"gemini:{settings.embed_model}"
+        c = cooling.get(embed_label)
+        if c and c["active"]:
+            mins = c["seconds_left"] // 60
+            e_state = f"sitting out, back in {mins // 60} h {mins % 60} min"
+            e_why = esc(c["reason"] or "")
+        else:
+            e_state, e_why = "available", ""
+        rows.append(
+            f"<tr><td>embed</td><td>{esc(embed_label)}</td><td>"
+            + esc(f"index rebuild ({index_note})" if index_note else "search index (embeddings)")
+            + f"</td><td>{e_state}</td><td><small>{e_why}</small></td></tr>"
+        )
         chain = ""
+        if part is not None:
+            chain += (
+                f"<p><b>The index is {esc(index_note)}</b>, waiting on the embedding quota "
+                f"({esc(embed_label)}). The rest is embedded on the first run after the "
+                "daily reset (08:00 UTC, 13:30 IST), and the eval runs right after.</p>"
+            )
         if pending:
             chain += (
                 f"<p><b>User chat now answers with {esc(reserve)} only</b>: the eval is not "

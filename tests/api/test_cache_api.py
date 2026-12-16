@@ -468,3 +468,72 @@ def test_missing_files_are_listed_with_the_reason_and_upload_by_file_name(env, t
     )
     assert r.status_code == 200 and (raw / "openshift-scc.html").read_bytes() == page_html
     assert "npci-upi-2.pdf" not in admin.get("/admin/usage").text
+
+
+def test_usage_page_shows_the_embedding_model_and_index_progress(env, tmp_path):
+    import json
+    import time
+
+    from cra.ops.store import CooldownStore
+
+    c, _, _, app = env
+    idx = tmp_path / "index"
+    idx.mkdir(exist_ok=True)
+    (idx / "partial.json").write_text(
+        json.dumps({"indexed": 5205, "total": 5691, "reason": "429 RESOURCE_EXHAUSTED"})
+    )
+    CooldownStore(tmp_path / "ops.db").set(
+        "gemini:gemini-embedding-001", time.time() + 3 * 3600 + 120, "429 RESOURCE_EXHAUSTED"
+    )
+    page = TestClient(app, base_url="https://rag.example", headers=ADMIN).get("/admin/usage").text
+    assert "gemini:gemini-embedding-001" in page
+    assert "index rebuild (5,205 of 5,691 chunks)" in page
+    assert "sitting out, back in 3 h" in page
+    assert "The index is 5,205 of 5,691 chunks" in page and "eval runs right after" in page
+
+
+def test_ingest_records_the_embedding_quota_cooldown(tmp_path, monkeypatch):
+    import importlib.util
+    import time
+    from pathlib import Path
+
+    from cra.config import get_settings
+    from cra.index.store import IndexIncomplete
+    from cra.ops.store import CooldownStore
+
+    spec = importlib.util.spec_from_file_location(
+        "ingest_script", Path(__file__).parents[2] / "scripts" / "ingest.py"
+    )
+    ingest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ingest)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    get_settings.cache_clear()
+    try:
+        monkeypatch.setattr(ingest, "build_chunks", lambda *a, **k: (["c"], []))
+        monkeypatch.setattr(ingest, "Counter", lambda chunks: {})
+        monkeypatch.setattr(ingest, "GeminiEmbedder", lambda s: object())
+
+        class Partial:
+            def __init__(self, *a, **k):
+                pass
+
+            def build(self, chunks):
+                raise IndexIncomplete(1, 2, "429 RESOURCE_EXHAUSTED per day")
+
+        monkeypatch.setattr(ingest, "IndexStore", Partial)
+        assert ingest.main() == ingest.PARTIAL
+        status = {r["model"]: r for r in CooldownStore(tmp_path / "ops.db").status()}
+        row = status["gemini:gemini-embedding-001"]
+        assert row["active"] and row["until"] > time.time() + 60
+
+        class Full(Partial):
+            def build(self, chunks):
+                return None
+
+        monkeypatch.setattr(ingest, "IndexStore", Full)
+        assert ingest.main() == 0
+        status = {r["model"]: r for r in CooldownStore(tmp_path / "ops.db").status()}
+        assert not status["gemini:gemini-embedding-001"]["active"]
+    finally:
+        get_settings.cache_clear()
