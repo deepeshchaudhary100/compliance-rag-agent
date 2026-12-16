@@ -423,3 +423,48 @@ def test_usage_page_shows_learning_progress(env, tmp_path):
     (tmp_path / "tuning.json").write_text('{"pool": 30, "rrf_k": 40}')
     page = admin.get("/admin/usage").text
     assert "40 questions: hit@5 90%" in page and "pool 30" in page and "Self-test last ran" in page
+
+
+def test_missing_files_are_listed_with_the_reason_and_upload_by_file_name(env, tmp_path):
+    import json
+
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    raw = tmp_path / "raw"
+    raw.mkdir(exist_ok=True)
+    (raw / ".fetch-report.json").write_text(
+        json.dumps(
+            {
+                "rbi-ppi": [
+                    "[fail] rbi-ppi.pdf: the server returned a web page, not a PDF (often a "
+                    "bot-protection page)."
+                ]
+            }
+        )
+    )
+    page = admin.get("/admin/usage").text
+    assert "Files the server could not download" in page
+    assert "rbi-ppi.pdf" in page and "bot-protection page" in page
+    assert "npci-upi-2.pdf" in page  # every file of a multi-file source is listed
+    pdf = b"%PDF-1.7\n" + b"x" * 50
+    r = admin.post(
+        "/admin/sources/npci-upi",
+        data={"file_name": "npci-upi-2.pdf"},
+        files={"file": ("u.pdf", pdf, "application/pdf")},
+    )
+    assert r.status_code == 200 and r.json()["saved"] == "npci-upi-2.pdf"
+    assert (raw / "npci-upi-2.pdf").read_bytes() == pdf
+    bad = admin.post(
+        "/admin/sources/npci-upi",
+        data={"file_name": "../../etc/passwd"},
+        files={"file": ("u.pdf", pdf, "application/pdf")},
+    )
+    assert bad.status_code == 400
+    page_html = b"<!doctype html><html><body>SCC</body></html>"
+    r = admin.post(
+        "/admin/sources/openshift-scc",
+        data={"file_name": "openshift-scc.html"},
+        files={"file": ("p.html", page_html, "text/html")},
+    )
+    assert r.status_code == 200 and (raw / "openshift-scc.html").read_bytes() == page_html
+    assert "npci-upi-2.pdf" not in admin.get("/admin/usage").text

@@ -26,6 +26,7 @@ DONT_KNOW = "I don't know based on the indexed sources."
 GENERAL_LABEL = "General answer, not from the indexed standards. Verify before relying on it."
 AnswerMode = Literal["grounded", "open"]
 _BRACKET = re.compile(r"\[([^\[\]]+)\]")
+_CITE_BRACKETS = str.maketrans({"\u3010": "[", "\u3011": "]", "\uff3b": "[", "\uff3d": "]"})
 _CHUNK_ID = re.compile(r"^[a-z0-9][a-z0-9\-]*:[^\s:]+:\d+$")
 _EMPHASISED = re.compile(r"(\*\*|\*|`)((?:\[[a-z0-9][a-z0-9\-]*:[^\[\]\s]+:\d+\])+)\1")
 
@@ -374,10 +375,15 @@ def _citation(chunk: Chunk, cid: str, answer: str) -> Citation:
 def _check_citations(text: str, retrieved: dict[str, Chunk]) -> tuple[str, list[str]]:
     """Keep only citations of chunks retrieved in this run; split grouped ones into [a][b]."""
     cited: list[str] = []
+    # gpt-oss (Groq) writes citations in its own style, 【id】 or 【id†L1-L3】, and some
+    # models use fullwidth ［id］: read them as [id], or every answer counts as uncited.
+    text = text.translate(_CITE_BRACKETS)
 
     def replace(m: re.Match) -> str:
         # Models sometimes bold or code-format the ID inside the brackets.
-        tokens = [t.strip().strip("*_`'\" ") for t in re.split(r"[,;]", m.group(1))]
+        tokens = [
+            t.split("\u2020")[0].strip().strip("*_`'\" ") for t in re.split(r"[,;]", m.group(1))
+        ]
         if not any(_CHUNK_ID.match(t) for t in tokens):
             return m.group(0)  # an ordinary bracket, not a citation
         valid = [t for t in tokens if t in retrieved]

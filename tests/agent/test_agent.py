@@ -274,3 +274,27 @@ def test_emphasised_citation_markers_still_count(store, marker):
     answer = agent.run("How should SSH exposure be controlled?")
     assert [c.chunk_id for c in answer.citations] == [SC7]
     assert answer.text == f"Restrict SSH [{SC7}]."
+
+
+def test_gpt_oss_style_citations_are_read():
+    # gpt-oss writes 【id】 or 【id†L1-L3】; some models use fullwidth ［id］.
+    from cra.agent.agent import _check_citations
+    from cra.corpus.models import Chunk
+
+    chunk = Chunk(
+        id="nist-800-53r5:AC-6:0",
+        source_id="nist-800-53r5",
+        control_id="AC-6",
+        section="",
+        text="least privilege",
+        url="",
+    )
+    retrieved = {chunk.id: chunk}
+    for raw in (
+        "Grant least access 【nist-800-53r5:AC-6:0】.",
+        "Grant least access 【nist-800-53r5:AC-6:0†L1-L4】.",
+        "Grant least access ［nist-800-53r5:AC-6:0］.",
+    ):
+        text, cited = _check_citations(raw, retrieved)
+        assert cited == ["nist-800-53r5:AC-6:0"], raw
+        assert text == "Grant least access [nist-800-53r5:AC-6:0]."
