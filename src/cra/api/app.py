@@ -1256,12 +1256,22 @@ def create_app(
         except OSError:
             golden_sources = []
         src_rows = []
+        on_disk = _files_on_disk(settings.raw_dir)
         for sid in sorted(set(counts) | set(golden_sources)):
             c = counts.get(sid)
             if c:
                 src_rows.append(
                     f"<tr><td>{esc(sid)}</td><td>{c['chunks']}</td><td>{c['with_control']}</td>"
                     "<td></td></tr>"
+                )
+            elif on_disk.get(sid):
+                # The file is on the server (fetched or uploaded) but no index build has
+                # taken it in yet: asking for it again would read as a failed upload.
+                names = ", ".join(on_disk[sid])
+                src_rows.append(
+                    f"<tr><td>{esc(sid)}</td><td>0</td><td>0</td><td><b>uploaded, waiting to "
+                    f"be indexed</b> ({esc(names)}): the next index build adds it, once the "
+                    "embedding quota allows.</td></tr>"
                 )
             else:
                 src_rows.append(
@@ -1385,6 +1395,21 @@ def create_app(
             "</body></html>"
         )
         return HTMLResponse(body)
+
+    def _files_on_disk(raw: Path) -> dict[str, list[str]]:
+        """Per source id, the names of its sources.yaml files the server already has."""
+        from cra.corpus.models import load_sources, source_files
+
+        try:
+            sources = load_sources(Path("sources.yaml"))
+        except (OSError, ValueError):
+            return {}
+        have: dict[str, list[str]] = {}
+        for src in sources:
+            names = [dest.name for dest, _ in source_files(raw, src) if dest.exists()]
+            if names:
+                have[src.id] = names
+        return have
 
     def _missing_files_html(raw: Path, esc) -> str:
         """Files of sources.yaml the server has not got, why (last fetch), and an upload
