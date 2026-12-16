@@ -445,15 +445,16 @@ def test_missing_files_are_listed_with_the_reason_and_upload_by_file_name(env, t
     page = admin.get("/admin/usage").text
     assert "Files the server could not download" in page
     assert "rbi-ppi.pdf" in page and "bot-protection page" in page
-    assert "npci-upi-2.pdf" in page  # every file of a multi-file source is listed
-    pdf = b"%PDF-1.7\n" + b"x" * 50
+    assert "owasp-api-top10-2.html" in page  # every file of a multi-file source is listed
+    saved = b"<!doctype html><html><body>API2 Broken Authentication</body></html>"
     r = admin.post(
-        "/admin/sources/npci-upi",
-        data={"file_name": "npci-upi-2.pdf"},
-        files={"file": ("u.pdf", pdf, "application/pdf")},
+        "/admin/sources/owasp-api-top10",
+        data={"file_name": "owasp-api-top10-2.html"},
+        files={"file": ("a.html", saved, "text/html")},
     )
-    assert r.status_code == 200 and r.json()["saved"] == "npci-upi-2.pdf"
-    assert (raw / "npci-upi-2.pdf").read_bytes() == pdf
+    assert r.status_code == 200 and r.json()["saved"] == "owasp-api-top10-2.html"
+    assert (raw / "owasp-api-top10-2.html").read_bytes() == saved
+    pdf = b"%PDF-1.7\n" + b"x" * 50
     bad = admin.post(
         "/admin/sources/npci-upi",
         data={"file_name": "../../etc/passwd"},
@@ -467,7 +468,7 @@ def test_missing_files_are_listed_with_the_reason_and_upload_by_file_name(env, t
         files={"file": ("p.html", page_html, "text/html")},
     )
     assert r.status_code == 200 and (raw / "openshift-scc.html").read_bytes() == page_html
-    assert "npci-upi-2.pdf" not in admin.get("/admin/usage").text
+    assert "owasp-api-top10-2.html" not in admin.get("/admin/usage").text
 
 
 def test_usage_page_shows_the_embedding_model_and_index_progress(env, tmp_path):
