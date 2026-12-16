@@ -1,5 +1,6 @@
 """Download the public sources listed in sources.yaml into data/raw/."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -27,6 +28,7 @@ def main() -> int:
         return body
 
     failed = False
+    report = {}
     for source in sources:
         try:
             lines = fetch_source(source, raw, get)
@@ -35,6 +37,12 @@ def main() -> int:
         for line in lines:
             print(line)
             failed |= line.startswith("[fail]")
+        fails = [line for line in lines if line.startswith("[fail]")]
+        if fails:
+            report[source.id] = fails
+    # Read by /admin/usage, so the owner sees why a file is missing without the logs.
+    # Hidden: not part of the reindex stamp.
+    (raw / ".fetch-report.json").write_text(json.dumps(report, indent=2))
     return 1 if failed else 0
 
 
