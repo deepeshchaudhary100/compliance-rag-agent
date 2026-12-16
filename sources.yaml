@@ -232,21 +232,16 @@ sources:
   # --- NPCI rails. The full UPI procedural guidelines are for members only; these are
   # the public NPCI documents. ---
   - id: npci-upi
-    name: NPCI UPI documents (product booklet, settlement process, API usage circular OC 95)
-    url: https://www.npci.org.in/PDF/npci/upi/Product-Booklet.pdf
-    extra_urls:
-      - https://www.npci.org.in/PDF/npci/others/UPI-Settlement-Process.pdf
-      - https://www.npci.org.in/PDF/npci/upi/circular/2020/OC95-GuidelineonUsageofUPIAPIs.pdf
+    name: NPCI UPI consolidated circular (NPCI/UPI/CC/01)
+    # NPCI moved its documents to /uploads/ in 2026; the old /PDF/ links now return the site shell.
+    url: https://www.npci.org.in/uploads/UPI_Consolidated_Circular_f9c023a0ef.pdf
     licence: Public documents published by NPCI; not redistributed here
     fetch: auto
     id_pattern: ''
 
   - id: netc-fastag
-    name: NETC FASTag procedural guidelines v2.1 (IHMCL/NPCI) and NPCI NETC documents
+    name: NETC FASTag procedural guidelines v2.1 (IHMCL/NPCI)
     url: https://ihmcl.co.in/wp-content/uploads/2025/12/NETC_PG_V2.1.pdf
-    extra_urls:
-      - https://www.npci.org.in/PDF/npci/netc/Product-Booklet.pdf
-      - https://npci.org.in/PDF/netc/circular/2024/NETC-OC-001-FY-24-25-Guidelines-for-Customer-Onboarding-and-Re-Know-Your-Vehicle-(KYV).pdf
     licence: Public documents published by IHMCL (NHAI) and NPCI; not redistributed here
     fetch: auto
     id_pattern: ''
