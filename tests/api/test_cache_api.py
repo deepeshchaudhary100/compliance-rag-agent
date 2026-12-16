@@ -181,6 +181,21 @@ def test_usage_page_lists_indexed_sources(env):
     assert "<td>none</td>" not in page
 
 
+def test_uploaded_source_waits_for_the_index_instead_of_asking_again(env, tmp_path):
+    _, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    raw = tmp_path / "raw"
+    raw.mkdir(exist_ok=True)
+    (raw / "rbi-pa.pdf").write_bytes(b"%PDF-1.7\n" + b"x" * 50)
+    page = admin.get("/admin/usage").text
+    row = page[page.index("<td>rbi-pa</td>") :].split("</tr>", 1)[0]
+    assert "uploaded, waiting to be indexed" in row and "rbi-pa.pdf" in row
+    assert "Upload its PDF" not in row
+    # A source with no file on the server still asks for one.
+    other = page[page.index("<td>rbi-dpsc</td>") :].split("</tr>", 1)[0]
+    assert "not in the index" in other
+
+
 def test_owner_uploads_a_missing_source_pdf_and_a_reindex_is_requested(env, tmp_path):
     c, _, _, app = env
     admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
@@ -468,7 +483,9 @@ def test_missing_files_are_listed_with_the_reason_and_upload_by_file_name(env, t
         files={"file": ("p.html", page_html, "text/html")},
     )
     assert r.status_code == 200 and (raw / "openshift-scc.html").read_bytes() == page_html
-    assert "owasp-api-top10-2.html" not in admin.get("/admin/usage").text
+    after = admin.get("/admin/usage").text
+    missing = after.split("Files the server could not download", 1)[-1]
+    assert "value='owasp-api-top10-2.html'" not in missing  # no longer asked for
 
 
 def test_usage_page_shows_the_embedding_model_and_index_progress(env, tmp_path):
