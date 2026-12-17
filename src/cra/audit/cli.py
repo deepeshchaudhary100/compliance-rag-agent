@@ -17,7 +17,14 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from cra.audit.guardrail import PlanError, annotations, check, to_markdown, to_text
+from cra.audit.guardrail import (
+    PlanError,
+    annotations,
+    check,
+    to_markdown,
+    to_sarif,
+    to_text,
+)
 
 log = logging.getLogger("cra.guardrail")
 NIST_MAX_BYTES = 40 * 1024 * 1024
@@ -41,23 +48,41 @@ def _github(report, args) -> None:
     if summary_file:
         with open(summary_file, "a") as fh:
             fh.write(to_markdown(report, os.environ.get("GITHUB_REPOSITORY", ""), sha))
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        log.warning("no GITHUB_TOKEN; no PR comment and no code scanning upload")
+        return
+    gh = github.GitHub(token, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if args.upload_sarif:
+        # The ref and commit the workflow ran on: refs/pull/N/merge for a pull request, as
+        # GitHub's own upload action sends, so alerts show on the PR.
+        ref, commit = os.environ.get("GITHUB_REF", ""), os.environ.get("GITHUB_SHA", "")
+        try:
+            sarif_id = github.upload_sarif(
+                gh, repo, to_sarif(report, args.sarif_category), commit, ref
+            )
+            log.info(
+                "code scanning: uploaded %d result(s) for %s, id %s",
+                len(report.findings),
+                ref,
+                sarif_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - best effort, like the comments
+            log.warning("code scanning upload failed (needs security-events: write): %s", exc)
     if not args.comment:
         log.info("PR comments turned off")
         return
     if pr is None:
         log.info("not a pull_request event; no PR comment")
         return
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if not token:
-        log.warning("no GITHUB_TOKEN; no PR comment")
-        return
-    gh = github.GitHub(token, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     result = github.publish(report, pr, gh, inline=args.inline)
     log.info(
-        "PR #%s: summary %s, %d inline comment(s)%s",
+        "PR #%s: summary %s, %d inline comment(s), %d with a one-click suggestion%s",
         pr.number,
         result["summary"],
         result["inline"],
+        result["suggestions"],
         f", errors: {result['errors']}" if result["errors"] else "",
     )
 
@@ -101,10 +126,12 @@ def cmd_check(args) -> int:
             bool(g.fix),
         )
     as_json = json.dumps(report.to_dict(), indent=2) + "\n"
+    as_sarif = json.dumps(to_sarif(report, args.sarif_category), indent=2) + "\n"
     _write(args.json_out, as_json)
     _write(args.markdown_out, to_markdown(report))
-    out = {"text": to_text, "markdown": to_markdown}.get(args.format)
-    sys.stdout.write(out(report) if out else as_json)
+    _write(args.sarif_out, as_sarif)
+    out = {"text": to_text(report), "markdown": to_markdown(report), "sarif": as_sarif}
+    sys.stdout.write(out.get(args.format, as_json))
     sys.stdout.flush()
     if args.github:
         _github(report, args)
@@ -159,9 +186,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("check", help="audit terraform show -json output")
     c.add_argument("plan", help="terraform show -json output (file, or - for stdin)")
-    c.add_argument("--format", choices=["text", "markdown", "json"], default="text")
+    c.add_argument("--format", choices=["text", "markdown", "json", "sarif"], default="text")
     c.add_argument("--json-out", help="also write the JSON report here")
     c.add_argument("--markdown-out", help="also write the Markdown report here")
+    c.add_argument("--sarif-out", help="also write SARIF 2.1.0 (GitHub code scanning) here")
+    c.add_argument(
+        "--sarif-category",
+        default="cra-guardrail",
+        help="code scanning category, so several plans in one repo keep separate alerts",
+    )
     c.add_argument(
         "--fail-on",
         choices=["high", "medium", "low", "never"],
@@ -187,6 +220,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     c.add_argument("--no-comment", dest="comment", action="store_false")
     c.add_argument("--no-inline", dest="inline", action="store_false")
+    c.add_argument(
+        "--upload-sarif",
+        action="store_true",
+        help="with --github: send the SARIF to code scanning (security-events: write)",
+    )
     c.set_defaults(func=cmd_check)
 
     x = sub.add_parser("fetch-crosswalk", help="download NIST's crosswalks into a JSON file")

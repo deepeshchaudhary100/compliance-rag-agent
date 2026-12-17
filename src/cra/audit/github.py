@@ -6,6 +6,8 @@ Posting is best effort: a token without write access (a pull request from a fork
 logs a warning, because the annotations and the job summary already carry the report.
 """
 
+import base64
+import gzip
 import json
 import logging
 import os
@@ -77,8 +79,62 @@ def inline_line(g: GuardrailFinding, files: dict[str, set[int]]) -> int | None:
     return inside[0] if inside else None
 
 
-def inline_body(g: GuardrailFinding) -> str:
-    return f"{_INLINE_MARK.format(key=g.key)}\n{finding_markdown(g)}"
+def suggestion_fits(g: GuardrailFinding, files: dict[str, set[int]]) -> bool:
+    """GitHub accepts a suggestion only on lines the diff shows (one hunk, new side)."""
+    if not g.suggestion or not g.location or g.location.path not in files:
+        return False
+    shown = files[g.location.path]
+    return all(n in shown for n in range(g.suggestion.start_line, g.suggestion.end_line + 1))
+
+
+def suggestion_markdown(g: GuardrailFinding) -> str:
+    s = g.suggestion
+    body = "\n".join(s.replacement)
+    fence = "````" if "```" in body else "```"
+    return (
+        f"**One-click fix:** {s.explanation}\n\n{fence}suggestion\n"
+        + (f"{body}\n" if s.replacement else "")
+        + fence
+    )
+
+
+def comment_key(g: GuardrailFinding, with_suggestion: bool = False) -> str:
+    # A comment that carries a one-click fix has its own key, so a finding first commented
+    # without one (its lines were outside the diff then) still gets the fix later.
+    return f"{g.key}:fix" if with_suggestion else g.key
+
+
+def inline_body(g: GuardrailFinding, with_suggestion: bool = False) -> str:
+    body = f"{_INLINE_MARK.format(key=comment_key(g, with_suggestion))}\n{finding_markdown(g)}"
+    return body + (f"\n\n{suggestion_markdown(g)}" if with_suggestion else "")
+
+
+def inline_comment(
+    g: GuardrailFinding, files: dict, used: set, already: set | frozenset = frozenset()
+) -> dict | None:
+    """The review comment for one finding: a suggestion over the exact lines when it fits
+    (each range suggested once), else a plain comment on the block; None when that comment
+    was posted on an earlier run or the block is not in the diff."""
+    span = (
+        (g.location.path, g.suggestion.start_line, g.suggestion.end_line) if g.suggestion else None
+    )
+    if comment_key(g, True) in already:
+        return None
+    if span and span not in used and suggestion_fits(g, files):
+        used.add(span)
+        comment = {
+            "path": g.location.path,
+            "line": g.suggestion.end_line,
+            "side": "RIGHT",
+            "body": inline_body(g, with_suggestion=True),
+        }
+        if g.suggestion.start_line != g.suggestion.end_line:
+            comment.update(start_line=g.suggestion.start_line, start_side="RIGHT")
+        return comment
+    line = inline_line(g, files)
+    if line is None or g.key in already:
+        return None
+    return {"path": g.location.path, "line": line, "side": "RIGHT", "body": inline_body(g)}
 
 
 class GitHub:
@@ -154,30 +210,46 @@ class GitHub:
         resp.raise_for_status()
 
 
+def upload_sarif(gh: "GitHub", repo: str, sarif: dict, commit_sha: str, ref: str) -> str:
+    """Send SARIF to code scanning (needs security-events: write). Returns the upload id."""
+    data = base64.b64encode(gzip.compress(json.dumps(sarif).encode())).decode()
+    resp = gh._call(
+        "POST",
+        f"/repos/{repo}/code-scanning/sarifs",
+        json={"commit_sha": commit_sha, "ref": ref, "sarif": data, "tool_name": "cra-guardrail"},
+    )
+    resp.raise_for_status()
+    return str(resp.json().get("id", ""))
+
+
 def publish(report: Report, pr: PullRequest, gh: GitHub, inline: bool = True) -> dict:
     """Post the inline comments, then the summary. Returns what was done, for the log."""
-    result = {"inline": 0, "summary": "skipped", "errors": []}
+    result = {"inline": 0, "suggestions": 0, "summary": "skipped", "errors": []}
     if inline and report.findings:
         try:
             files = gh.changed_files(pr)
             already = gh.posted_keys(pr)
-            comments = []
+            comments, used = [], set()
             for g in report.findings:
-                line = inline_line(g, files)
-                if line is None or g.key in already:
-                    continue
-                comments.append(
-                    {"path": g.location.path, "line": line, "side": "RIGHT", "body": inline_body(g)}
-                )
+                comment = inline_comment(g, files, used, already)
+                if comment:
+                    comments.append(comment)
             comments = comments[:MAX_INLINE]
             if comments:
                 gh.post_inline(pr, comments)
             result["inline"] = len(comments)
+            result["suggestions"] = sum("```suggestion" in c["body"] for c in comments)
         except httpx.HTTPError as exc:
             result["errors"].append(f"inline comments: {exc}")
             log.warning("could not post inline comments: %s", exc)
     try:
-        body = to_markdown(report, pr.repo, pr.head_sha, inline_posted=result["inline"])
+        body = to_markdown(
+            report,
+            pr.repo,
+            pr.head_sha,
+            inline_posted=result["inline"],
+            suggestions_posted=result["suggestions"],
+        )
         result["summary"] = gh.upsert_summary(pr, body)
     except httpx.HTTPError as exc:
         result["errors"].append(f"summary comment: {exc}")

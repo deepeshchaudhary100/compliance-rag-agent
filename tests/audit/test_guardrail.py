@@ -208,3 +208,13 @@ def test_cli_github_mode_writes_annotations_and_summary(tmp_path, capsys, monkey
     assert code == 0
     assert "::error file=tests/audit/fixtures/guardrail/main.tf" in capsys.readouterr().out
     assert summary.read_text().startswith(MARKER)
+
+
+def test_cli_writes_sarif(tmp_path, capsys):
+    out = tmp_path / "r.sarif"
+    code = cli.main(["check", str(PLAN), "--sarif-out", str(out), "--fail-on", "never"])
+    assert code == 0
+    assert json.loads(out.read_text())["runs"][0]["tool"]["driver"]["name"] == "cra-guardrail"
+    capsys.readouterr()
+    assert cli.main(["check", str(PLAN), "--format", "sarif", "--fail-on", "never"]) == 0
+    assert json.loads(capsys.readouterr().out)["version"] == "2.1.0"
