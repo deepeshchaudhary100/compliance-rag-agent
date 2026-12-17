@@ -72,7 +72,6 @@ resource "google_compute_instance" "app" {
   # No access_config block: no external IP. Egress goes through Cloud NAT.
   network_interface {
     subnetwork = google_compute_subnetwork.app.id
-    access_config {}
   }
 
   service_account {
@@ -94,37 +93,12 @@ resource "google_compute_instance" "app" {
 resource "google_storage_bucket" "reports" {
   name                        = "${var.project}-reports"
   location                    = "ASIA-SOUTH1"
-  uniform_bucket_level_access = false
-  public_access_prevention    = "inherited"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
 }
 
 resource "google_project_iam_member" "app_logs" {
   project = var.project
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:app-runtime@${var.project}.iam.gserviceaccount.com"
-}
-
-# Quick debugging access for the vendor.
-resource "google_compute_firewall" "ssh_vendor" {
-  name          = "allow-ssh-vendor"
-  network       = google_compute_network.app.name
-  direction     = "INGRESS"
-  source_ranges = ["0.0.0.0/0"]
-
-  allow {
-    protocol = "tcp"
-    ports    = ["22", "3389"]
-  }
-}
-
-resource "google_storage_bucket_iam_member" "reports_public" {
-  bucket = google_storage_bucket.reports.name
-  role   = "roles/storage.objectViewer"
-  member = "allUsers"
-}
-
-resource "google_project_iam_member" "ci_editor" {
-  project = var.project
-  role    = "roles/editor"
-  member  = "serviceAccount:ci@${var.project}.iam.gserviceaccount.com"
 }
