@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     openai_compat_base_url: str = "https://api.groq.com/openai/v1"
     openai_compat_api_key: str | None = None
     openai_compat_model: str = "openai/gpt-oss-120b"
+    # Estimated input tokens sent to an OpenAI-compatible model at most (0: no cap). Groq's
+    # free tier refuses a request bigger than the model's tokens-per-minute limit (413:
+    # gpt-oss-120b 8,000, qwen3 7,000), so long retrieved passages are shortened to fit.
+    openai_compat_max_input_tokens: int = 6000
     # Seconds to keep sending chat to the fallback after the primary fails.
     # Sit-out after an error with no provider reset time (503/504 spikes clear in about a
     # minute). Quota limits use the provider's own reset time instead.
