@@ -8,6 +8,7 @@ HCL fix, and NIST CSF 2.0 / ISO 27001 mappings when a crosswalk file is availabl
 Everything here is offline. The plan and the .tf files are read as data, never executed.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from pathlib import Path
 from cra.audit.fixes import propose_fix
 from cra.audit.rules import RULES, Finding, Severity, audit
 from cra.audit.snapshot import Snapshot, SnapshotError, load_snapshot
+from cra.audit.suggest import Suggestion, suggest
 from cra.crosswalk import Crosswalk, normalize
 
 SEVERITY_ORDER: dict[str, int] = {"high": 3, "medium": 2, "low": 1}
@@ -75,6 +77,10 @@ class Location:
     path: str  # relative to the repository root, with forward slashes
     line: int
     end_line: int
+    file: Path | None = field(default=None, repr=False, compare=False)
+
+    def to_dict(self) -> dict:
+        return {"path": self.path, "line": self.line, "end_line": self.end_line}
 
 
 @dataclass
@@ -87,6 +93,7 @@ class GuardrailFinding:
     fix: str | None = None
     fix_explanation: str | None = None
     crosswalk: dict[str, dict] = field(default_factory=dict)
+    suggestion: Suggestion | None = None
 
     @property
     def key(self) -> str:
@@ -99,10 +106,11 @@ class GuardrailFinding:
             "title": self.title,
             "addresses": self.addresses,
             "changed_in_plan": self.changed,
-            "location": self.location.__dict__ if self.location else None,
+            "location": self.location.to_dict() if self.location else None,
             "fix": self.fix,
             "fix_explanation": self.fix_explanation,
             "crosswalk": self.crosswalk,
+            "suggestion": self.suggestion.to_dict() if self.suggestion else None,
         }
 
 
@@ -342,7 +350,7 @@ def locate(
                     rel = tf.resolve().relative_to(repo_root.resolve())
                 except ValueError:
                     rel = Path(os.path.relpath(tf.resolve(), repo_root.resolve()))
-                return Location(rel.as_posix(), n + 1, _block_end(lines, n))
+                return Location(rel.as_posix(), n + 1, _block_end(lines, n), tf)
     return None
 
 
@@ -398,6 +406,8 @@ def check(
         except (ValueError, StopIteration, KeyError):
             pass
         g.crosswalk = _crosswalk_for(f, crosswalk)
+        if g.location and g.location.file in cache:
+            g.suggestion = suggest(f, cache[g.location.file], g.location.line, snapshot)
         findings.append(g)
     findings.sort(key=lambda g: (-SEVERITY_ORDER[g.finding.severity], g.finding.rule_id))
     return Report(
@@ -459,6 +469,13 @@ def finding_markdown(g: GuardrailFinding, heading: bool = True) -> str:
     xw = _crosswalk_lines(g)
     if xw:
         parts.append("\n".join(xw))
+    if g.suggestion and g.location:
+        s = g.suggestion
+        where = f"line {s.start_line}" + (f"-{s.end_line}" if s.end_line != s.start_line else "")
+        parts.append(
+            f"One-click fix for {_code(g.location.path)} {where}: {s.explanation} "
+            "(posted as a GitHub suggestion when those lines are in the pull request's diff)"
+        )
     if g.fix:
         explanation = f"{g.fix_explanation}\n\n" if g.fix_explanation else ""
         parts.append(
@@ -468,7 +485,13 @@ def finding_markdown(g: GuardrailFinding, heading: bool = True) -> str:
     return "\n\n".join(parts)
 
 
-def to_markdown(report: Report, repo: str = "", sha: str = "", inline_posted: int = 0) -> str:
+def to_markdown(
+    report: Report,
+    repo: str = "",
+    sha: str = "",
+    inline_posted: int = 0,
+    suggestions_posted: int = 0,
+) -> str:
     c = report.counts()
     total = len(report.findings)
     scope = (
@@ -498,6 +521,11 @@ def to_markdown(report: Report, repo: str = "", sha: str = "", inline_posted: in
         )
     if inline_posted:
         notes.append(f"{inline_posted} finding(s) also posted as inline review comments.")
+    if suggestions_posted:
+        notes.append(
+            f"{suggestions_posted} of them carry a one-click fix: **Commit suggestion** on the "
+            "comment applies it."
+        )
     if not report.crosswalk_controls:
         notes.append("NIST CSF 2.0 / ISO 27001 crosswalk not loaded for this run.")
     if notes:
@@ -593,3 +621,87 @@ def annotations(report: Report) -> list[str]:
         message = f"{f.detail} ({f.resource}). Controls: {_controls(g)}"
         out.append(f"::{ANNOTATION_LEVEL[f.severity]} {','.join(props)}::{_escape_data(message)}")
     return out
+
+
+# --- SARIF (GitHub code scanning) --------------------------------------------------------
+
+SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+SARIF_LEVEL = {"high": "error", "medium": "warning", "low": "note"}
+SECURITY_SEVERITY = {"high": "8.0", "medium": "5.5", "low": "3.0"}  # code scanning's bands
+TOOL_URI = "https://github.com/deepeshchaudhary100/compliance-rag-agent/tree/main/guardrail"
+
+
+def _sarif_rule(rule_id: str) -> dict:
+    meta = RULES[rule_id]
+    controls = ", ".join(meta.control_ids)
+    return {
+        "id": rule_id,
+        "name": re.sub(r"[^A-Za-z0-9]+", "", meta.title.title()),
+        "shortDescription": {"text": meta.title},
+        "fullDescription": {"text": f"{meta.title}. Controls: {controls}."},
+        "help": {
+            "text": f"{meta.title}. Mapped controls: {controls}. The PR comment carries a "
+            "draft Terraform fix.",
+            "markdown": f"**{meta.title}**\n\nMapped controls: {controls} (NIST SP 800-53 r5, "
+            "PCI DSS v4.0, CIS GCP Foundation Benchmark v3.0.0).\n\nThe guardrail's pull "
+            "request comment carries a draft Terraform fix.",
+        },
+        "defaultConfiguration": {"level": SARIF_LEVEL[meta.severity]},
+        "properties": {
+            "tags": ["security", "terraform", "gcp", *meta.control_ids],
+            "security-severity": SECURITY_SEVERITY[meta.severity],
+            "precision": "very-high",
+        },
+    }
+
+
+def to_sarif(report: Report, category: str = "cra-guardrail") -> dict:
+    """SARIF 2.1.0 for GitHub code scanning. A finding without a .tf location points at the
+    plan file, because code scanning drops results that have no location."""
+    results = []
+    for g in report.findings:
+        f = g.finding
+        if g.location:
+            uri, start, end = g.location.path, g.location.line, g.location.end_line
+        else:
+            uri, start, end = report.plan_path or "plan.json", 1, 1
+        message = f"{f.detail} ({f.resource}). Controls: {_controls(g)}."
+        if g.addresses:
+            message += f" Terraform: {', '.join(g.addresses)}."
+        results.append(
+            {
+                "ruleId": f.rule_id,
+                "level": SARIF_LEVEL[f.severity],
+                "message": {"text": message},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": uri},
+                            "region": {"startLine": start, "endLine": end},
+                        }
+                    }
+                ],
+                "partialFingerprints": {
+                    "craGuardrail/v1": hashlib.sha256(g.key.encode()).hexdigest()
+                },
+                "properties": {"severity": f.severity, "controls": f.control_ids},
+            }
+        )
+    return {
+        "$schema": SARIF_SCHEMA,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "cra-guardrail",
+                        "informationUri": TOOL_URI,
+                        "semanticVersion": "0.1.0",
+                        "rules": [_sarif_rule(r) for r in RULES],
+                    }
+                },
+                "automationDetails": {"id": f"{category.strip('/')}/"},
+                "results": results,
+            }
+        ],
+    }
