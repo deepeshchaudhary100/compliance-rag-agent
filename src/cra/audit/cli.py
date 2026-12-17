@@ -202,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    # Our own debug lines log each request and status; the HTTP client's are only noise.
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     if not args.verbose:
         logging.getLogger("httpx").setLevel(logging.WARNING)
     return args.func(args)
