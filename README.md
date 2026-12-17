@@ -12,7 +12,7 @@
 | **Guardrail demo** | [PR #156](https://github.com/deepeshchaudhary100/compliance-rag-agent/pull/156): the GitHub Action blocking insecure Terraform, with inline one-click fixes (kept open on purpose) |
 | **How it all works** | [`docs/SYSTEM_OVERVIEW.md`](docs/SYSTEM_OVERVIEW.md): every layer, tool, timer and decision |
 
-![Demo: audit findings with draft Terraform fixes](docs/ui.png)
+![Live demo: a cited answer, the demo audit findings, and one finding with its NIST crosswalk and draft Terraform fix](docs/ui.png)
 
 ## Highlights
 
