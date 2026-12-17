@@ -1,0 +1,1577 @@
+{
+ "applyable": true,
+ "complete": true,
+ "configuration": {
+  "provider_config": {
+   "google": {
+    "expressions": {
+     "access_token": {
+      "references": [
+       "var.access_token"
+      ]
+     },
+     "project": {
+      "references": [
+       "var.project"
+      ]
+     },
+     "region": {
+      "references": [
+       "var.region"
+      ]
+     }
+    },
+    "full_name": "registry.terraform.io/hashicorp/google",
+    "name": "google",
+    "version_constraint": "~> 6.50"
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "google_compute_firewall.ssh_iap",
+     "expressions": {
+      "allow": [
+       {
+        "ports": {
+         "constant_value": [
+          "22"
+         ]
+        },
+        "protocol": {
+         "constant_value": "tcp"
+        }
+       }
+      ],
+      "direction": {
+       "constant_value": "INGRESS"
+      },
+      "name": {
+       "constant_value": "allow-ssh-from-iap"
+      },
+      "network": {
+       "references": [
+        "google_compute_network.app.name",
+        "google_compute_network.app"
+       ]
+      },
+      "source_ranges": {
+       "constant_value": [
+        "35.235.240.0/20"
+       ]
+      },
+      "target_tags": {
+       "constant_value": [
+        "ssh"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "ssh_iap",
+     "provider_config_key": "google",
+     "schema_version": 1,
+     "type": "google_compute_firewall"
+    },
+    {
+     "address": "google_compute_firewall.ssh_vendor",
+     "expressions": {
+      "allow": [
+       {
+        "ports": {
+         "constant_value": [
+          "22",
+          "3389"
+         ]
+        },
+        "protocol": {
+         "constant_value": "tcp"
+        }
+       }
+      ],
+      "direction": {
+       "constant_value": "INGRESS"
+      },
+      "name": {
+       "constant_value": "allow-ssh-vendor"
+      },
+      "network": {
+       "references": [
+        "google_compute_network.app.name",
+        "google_compute_network.app"
+       ]
+      },
+      "source_ranges": {
+       "constant_value": [
+        "0.0.0.0/0"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "ssh_vendor",
+     "provider_config_key": "google",
+     "schema_version": 1,
+     "type": "google_compute_firewall"
+    },
+    {
+     "address": "google_compute_instance.app",
+     "expressions": {
+      "boot_disk": [
+       {
+        "initialize_params": [
+         {
+          "image": {
+           "constant_value": "debian-cloud/debian-12"
+          }
+         }
+        ]
+       }
+      ],
+      "machine_type": {
+       "constant_value": "e2-small"
+      },
+      "metadata": {
+       "constant_value": {
+        "block-project-ssh-keys": "true"
+       }
+      },
+      "name": {
+       "constant_value": "app-1"
+      },
+      "network_interface": [
+       {
+        "access_config": [
+         {}
+        ],
+        "subnetwork": {
+         "references": [
+          "google_compute_subnetwork.app.id",
+          "google_compute_subnetwork.app"
+         ]
+        }
+       }
+      ],
+      "service_account": [
+       {
+        "email": {
+         "references": [
+          "var.project"
+         ]
+        },
+        "scopes": {
+         "constant_value": [
+          "cloud-platform"
+         ]
+        }
+       }
+      ],
+      "shielded_instance_config": [
+       {
+        "enable_integrity_monitoring": {
+         "constant_value": true
+        },
+        "enable_secure_boot": {
+         "constant_value": true
+        },
+        "enable_vtpm": {
+         "constant_value": true
+        }
+       }
+      ],
+      "tags": {
+       "constant_value": [
+        "ssh"
+       ]
+      },
+      "zone": {
+       "references": [
+        "var.region"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "google",
+     "schema_version": 6,
+     "type": "google_compute_instance"
+    },
+    {
+     "address": "google_compute_network.app",
+     "expressions": {
+      "auto_create_subnetworks": {
+       "constant_value": false
+      },
+      "name": {
+       "constant_value": "app"
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "google",
+     "schema_version": 0,
+     "type": "google_compute_network"
+    },
+    {
+     "address": "google_compute_subnetwork.app",
+     "expressions": {
+      "ip_cidr_range": {
+       "constant_value": "10.10.0.0/24"
+      },
+      "log_config": [
+       {
+        "aggregation_interval": {
+         "constant_value": "INTERVAL_5_SEC"
+        },
+        "flow_sampling": {
+         "constant_value": 0.5
+        },
+        "metadata": {
+         "constant_value": "INCLUDE_ALL_METADATA"
+        }
+       }
+      ],
+      "name": {
+       "references": [
+        "var.region"
+       ]
+      },
+      "network": {
+       "references": [
+        "google_compute_network.app.id",
+        "google_compute_network.app"
+       ]
+      },
+      "region": {
+       "references": [
+        "var.region"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "google",
+     "schema_version": 0,
+     "type": "google_compute_subnetwork"
+    },
+    {
+     "address": "google_project_iam_member.app_logs",
+     "expressions": {
+      "member": {
+       "references": [
+        "var.project"
+       ]
+      },
+      "project": {
+       "references": [
+        "var.project"
+       ]
+      },
+      "role": {
+       "constant_value": "roles/logging.logWriter"
+      }
+     },
+     "mode": "managed",
+     "name": "app_logs",
+     "provider_config_key": "google",
+     "schema_version": 0,
+     "type": "google_project_iam_member"
+    },
+    {
+     "address": "google_project_iam_member.ci_editor",
+     "expressions": {
+      "member": {
+       "references": [
+        "var.project"
+       ]
+      },
+      "project": {
+       "references": [
+        "var.project"
+       ]
+      },
+      "role": {
+       "constant_value": "roles/editor"
+      }
+     },
+     "mode": "managed",
+     "name": "ci_editor",
+     "provider_config_key": "google",
+     "schema_version": 0,
+     "type": "google_project_iam_member"
+    },
+    {
+     "address": "google_service_account.app",
+     "expressions": {
+      "account_id": {
+       "constant_value": "app-runtime"
+      },
+      "display_name": {
+       "constant_value": "App runtime"
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "google",
+     "schema_version": 0,
+     "type": "google_service_account"
+    },
+    {
+     "address": "google_storage_bucket.reports",
+     "expressions": {
+      "location": {
+       "constant_value": "ASIA-SOUTH1"
+      },
+      "name": {
+       "references": [
+        "var.project"
+       ]
+      },
+      "public_access_prevention": {
+       "constant_value": "inherited"
+      },
+      "uniform_bucket_level_access": {
+       "constant_value": false
+      }
+     },
+     "mode": "managed",
+     "name": "reports",
+     "provider_config_key": "google",
+     "schema_version": 3,
+     "type": "google_storage_bucket"
+    },
+    {
+     "address": "google_storage_bucket_iam_member.reports_public",
+     "expressions": {
+      "bucket": {
+       "references": [
+        "google_storage_bucket.reports.name",
+        "google_storage_bucket.reports"
+       ]
+      },
+      "member": {
+       "constant_value": "allUsers"
+      },
+      "role": {
+       "constant_value": "roles/storage.objectViewer"
+      }
+     },
+     "mode": "managed",
+     "name": "reports_public",
+     "provider_config_key": "google",
+     "schema_version": 0,
+     "type": "google_storage_bucket_iam_member"
+    }
+   ],
+   "variables": {
+    "access_token": {
+     "default": "offline-plan-no-credentials",
+     "description": "Placeholder so the demo plans without Google credentials; never a real token.",
+     "sensitive": true
+    },
+    "project": {
+     "default": "demo-guardrail"
+    },
+    "region": {
+     "default": "asia-south1"
+    }
+   }
+  }
+ },
+ "errored": false,
+ "format_version": "1.2",
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "google_compute_firewall.ssh_iap",
+     "mode": "managed",
+     "name": "ssh_iap",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 1,
+     "sensitive_values": {
+      "allow": [
+       {
+        "ports": [
+         false
+        ]
+       }
+      ],
+      "deny": [],
+      "destination_ranges": [],
+      "log_config": [],
+      "params": [],
+      "source_ranges": [
+       false
+      ],
+      "target_tags": [
+       false
+      ]
+     },
+     "type": "google_compute_firewall",
+     "values": {
+      "allow": [
+       {
+        "ports": [
+         "22"
+        ],
+        "protocol": "tcp"
+       }
+      ],
+      "deny": [],
+      "description": null,
+      "direction": "INGRESS",
+      "disabled": null,
+      "log_config": [],
+      "name": "allow-ssh-from-iap",
+      "network": "app",
+      "params": [],
+      "priority": 1000,
+      "project": "demo-guardrail",
+      "source_ranges": [
+       "35.235.240.0/20"
+      ],
+      "source_service_accounts": null,
+      "source_tags": null,
+      "target_service_accounts": null,
+      "target_tags": [
+       "ssh"
+      ],
+      "timeouts": null
+     }
+    },
+    {
+     "address": "google_compute_firewall.ssh_vendor",
+     "mode": "managed",
+     "name": "ssh_vendor",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 1,
+     "sensitive_values": {
+      "allow": [
+       {
+        "ports": [
+         false,
+         false
+        ]
+       }
+      ],
+      "deny": [],
+      "destination_ranges": [],
+      "log_config": [],
+      "params": [],
+      "source_ranges": [
+       false
+      ]
+     },
+     "type": "google_compute_firewall",
+     "values": {
+      "allow": [
+       {
+        "ports": [
+         "22",
+         "3389"
+        ],
+        "protocol": "tcp"
+       }
+      ],
+      "deny": [],
+      "description": null,
+      "direction": "INGRESS",
+      "disabled": null,
+      "log_config": [],
+      "name": "allow-ssh-vendor",
+      "network": "app",
+      "params": [],
+      "priority": 1000,
+      "project": "demo-guardrail",
+      "source_ranges": [
+       "0.0.0.0/0"
+      ],
+      "source_service_accounts": null,
+      "source_tags": null,
+      "target_service_accounts": null,
+      "target_tags": null,
+      "timeouts": null
+     }
+    },
+    {
+     "address": "google_compute_instance.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 6,
+     "sensitive_values": {
+      "advanced_machine_features": [],
+      "attached_disk": [],
+      "boot_disk": [
+       {
+        "disk_encryption_key_raw": true,
+        "disk_encryption_key_rsa": true,
+        "guest_os_features": [],
+        "initialize_params": [
+         {
+          "labels": {},
+          "resource_policies": [],
+          "source_image_encryption_key": [],
+          "source_snapshot_encryption_key": []
+         }
+        ]
+       }
+      ],
+      "confidential_instance_config": [],
+      "effective_labels": {},
+      "guest_accelerator": [],
+      "instance_encryption_key": [],
+      "metadata": {},
+      "network_interface": [
+       {
+        "access_config": [
+         {}
+        ],
+        "alias_ip_range": [],
+        "ipv6_access_config": []
+       }
+      ],
+      "network_performance_config": [],
+      "params": [],
+      "reservation_affinity": [],
+      "scheduling": [],
+      "scratch_disk": [],
+      "service_account": [
+       {
+        "scopes": [
+         false
+        ]
+       }
+      ],
+      "shielded_instance_config": [
+       {}
+      ],
+      "tags": [
+       false
+      ],
+      "terraform_labels": {}
+     },
+     "type": "google_compute_instance",
+     "values": {
+      "advanced_machine_features": [],
+      "allow_stopping_for_update": null,
+      "attached_disk": [],
+      "boot_disk": [
+       {
+        "auto_delete": true,
+        "disk_encryption_key_raw": null,
+        "disk_encryption_key_rsa": null,
+        "disk_encryption_service_account": null,
+        "force_attach": null,
+        "initialize_params": [
+         {
+          "enable_confidential_compute": null,
+          "image": "debian-cloud/debian-12",
+          "resource_manager_tags": null,
+          "source_image_encryption_key": [],
+          "source_snapshot_encryption_key": [],
+          "storage_pool": null
+         }
+        ],
+        "interface": null,
+        "mode": "READ_WRITE"
+       }
+      ],
+      "can_ip_forward": false,
+      "deletion_protection": false,
+      "description": null,
+      "desired_status": null,
+      "effective_labels": {
+       "goog-terraform-provisioned": "true"
+      },
+      "enable_display": null,
+      "hostname": null,
+      "instance_encryption_key": [],
+      "key_revocation_action_type": null,
+      "labels": null,
+      "machine_type": "e2-small",
+      "metadata": {
+       "block-project-ssh-keys": "true"
+      },
+      "metadata_startup_script": null,
+      "name": "app-1",
+      "network_interface": [
+       {
+        "access_config": [
+         {
+          "public_ptr_domain_name": null
+         }
+        ],
+        "alias_ip_range": [],
+        "ipv6_access_config": [],
+        "nic_type": null,
+        "queue_count": null
+       }
+      ],
+      "network_performance_config": [],
+      "params": [],
+      "project": "demo-guardrail",
+      "resource_policies": null,
+      "scratch_disk": [],
+      "service_account": [
+       {
+        "email": "app-runtime@demo-guardrail.iam.gserviceaccount.com",
+        "scopes": [
+         "https://www.googleapis.com/auth/cloud-platform"
+        ]
+       }
+      ],
+      "shielded_instance_config": [
+       {
+        "enable_integrity_monitoring": true,
+        "enable_secure_boot": true,
+        "enable_vtpm": true
+       }
+      ],
+      "tags": [
+       "ssh"
+      ],
+      "terraform_labels": {
+       "goog-terraform-provisioned": "true"
+      },
+      "timeouts": null,
+      "zone": "asia-south1-a"
+     }
+    },
+    {
+     "address": "google_compute_network.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 0,
+     "sensitive_values": {
+      "params": []
+     },
+     "type": "google_compute_network",
+     "values": {
+      "auto_create_subnetworks": false,
+      "delete_default_routes_on_create": false,
+      "description": null,
+      "enable_ula_internal_ipv6": null,
+      "name": "app",
+      "network_firewall_policy_enforcement_order": "AFTER_CLASSIC_FIREWALL",
+      "network_profile": null,
+      "params": [],
+      "project": "demo-guardrail",
+      "timeouts": null
+     }
+    },
+    {
+     "address": "google_compute_subnetwork.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 0,
+     "sensitive_values": {
+      "log_config": [
+       {}
+      ],
+      "params": [],
+      "secondary_ip_range": []
+     },
+     "type": "google_compute_subnetwork",
+     "values": {
+      "description": null,
+      "ip_cidr_range": "10.10.0.0/24",
+      "ip_collection": null,
+      "ipv6_access_type": null,
+      "log_config": [
+       {
+        "aggregation_interval": "INTERVAL_5_SEC",
+        "filter_expr": "true",
+        "flow_sampling": 0.5,
+        "metadata": "INCLUDE_ALL_METADATA",
+        "metadata_fields": null
+       }
+      ],
+      "name": "app-asia-south1",
+      "params": [],
+      "project": "demo-guardrail",
+      "region": "asia-south1",
+      "reserved_internal_range": null,
+      "role": null,
+      "send_secondary_ip_range_if_empty": null,
+      "timeouts": null
+     }
+    },
+    {
+     "address": "google_project_iam_member.app_logs",
+     "mode": "managed",
+     "name": "app_logs",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 0,
+     "sensitive_values": {
+      "condition": []
+     },
+     "type": "google_project_iam_member",
+     "values": {
+      "condition": [],
+      "member": "serviceAccount:app-runtime@demo-guardrail.iam.gserviceaccount.com",
+      "project": "demo-guardrail",
+      "role": "roles/logging.logWriter"
+     }
+    },
+    {
+     "address": "google_project_iam_member.ci_editor",
+     "mode": "managed",
+     "name": "ci_editor",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 0,
+     "sensitive_values": {
+      "condition": []
+     },
+     "type": "google_project_iam_member",
+     "values": {
+      "condition": [],
+      "member": "serviceAccount:ci@demo-guardrail.iam.gserviceaccount.com",
+      "project": "demo-guardrail",
+      "role": "roles/editor"
+     }
+    },
+    {
+     "address": "google_service_account.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "google_service_account",
+     "values": {
+      "account_id": "app-runtime",
+      "create_ignore_already_exists": null,
+      "description": null,
+      "disabled": false,
+      "display_name": "App runtime",
+      "email": "app-runtime@demo-guardrail.iam.gserviceaccount.com",
+      "member": "serviceAccount:app-runtime@demo-guardrail.iam.gserviceaccount.com",
+      "project": "demo-guardrail",
+      "timeouts": null
+     }
+    },
+    {
+     "address": "google_storage_bucket.reports",
+     "mode": "managed",
+     "name": "reports",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 3,
+     "sensitive_values": {
+      "autoclass": [],
+      "cors": [],
+      "custom_placement_config": [],
+      "effective_labels": {},
+      "encryption": [],
+      "hierarchical_namespace": [],
+      "ip_filter": [],
+      "lifecycle_rule": [],
+      "logging": [],
+      "retention_policy": [],
+      "soft_delete_policy": [],
+      "terraform_labels": {},
+      "versioning": [],
+      "website": []
+     },
+     "type": "google_storage_bucket",
+     "values": {
+      "autoclass": [],
+      "cors": [],
+      "custom_placement_config": [],
+      "default_event_based_hold": null,
+      "effective_labels": {
+       "goog-terraform-provisioned": "true"
+      },
+      "enable_object_retention": null,
+      "encryption": [],
+      "force_destroy": false,
+      "hierarchical_namespace": [],
+      "ip_filter": [],
+      "labels": null,
+      "lifecycle_rule": [],
+      "location": "ASIA-SOUTH1",
+      "logging": [],
+      "name": "demo-guardrail-reports",
+      "public_access_prevention": "inherited",
+      "requester_pays": null,
+      "retention_policy": [],
+      "storage_class": "STANDARD",
+      "terraform_labels": {
+       "goog-terraform-provisioned": "true"
+      },
+      "timeouts": null,
+      "uniform_bucket_level_access": false
+     }
+    },
+    {
+     "address": "google_storage_bucket_iam_member.reports_public",
+     "mode": "managed",
+     "name": "reports_public",
+     "provider_name": "registry.terraform.io/hashicorp/google",
+     "schema_version": 0,
+     "sensitive_values": {
+      "condition": []
+     },
+     "type": "google_storage_bucket_iam_member",
+     "values": {
+      "bucket": "demo-guardrail-reports",
+      "condition": [],
+      "member": "allUsers",
+      "role": "roles/storage.objectViewer"
+     }
+    }
+   ]
+  }
+ },
+ "relevant_attributes": [
+  {
+   "attribute": [
+    "name"
+   ],
+   "resource": "google_compute_network.app"
+  },
+  {
+   "attribute": [
+    "id"
+   ],
+   "resource": "google_compute_network.app"
+  },
+  {
+   "attribute": [
+    "name"
+   ],
+   "resource": "google_storage_bucket.reports"
+  },
+  {
+   "attribute": [
+    "id"
+   ],
+   "resource": "google_compute_subnetwork.app"
+  }
+ ],
+ "resource_changes": [
+  {
+   "address": "google_compute_firewall.ssh_iap",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "allow": [
+      {
+       "ports": [
+        "22"
+       ],
+       "protocol": "tcp"
+      }
+     ],
+     "deny": [],
+     "description": null,
+     "direction": "INGRESS",
+     "disabled": null,
+     "log_config": [],
+     "name": "allow-ssh-from-iap",
+     "network": "app",
+     "params": [],
+     "priority": 1000,
+     "project": "demo-guardrail",
+     "source_ranges": [
+      "35.235.240.0/20"
+     ],
+     "source_service_accounts": null,
+     "source_tags": null,
+     "target_service_accounts": null,
+     "target_tags": [
+      "ssh"
+     ],
+     "timeouts": null
+    },
+    "after_sensitive": {
+     "allow": [
+      {
+       "ports": [
+        false
+       ]
+      }
+     ],
+     "deny": [],
+     "destination_ranges": [],
+     "log_config": [],
+     "params": [],
+     "source_ranges": [
+      false
+     ],
+     "target_tags": [
+      false
+     ]
+    },
+    "after_unknown": {
+     "allow": [
+      {
+       "ports": [
+        false
+       ]
+      }
+     ],
+     "creation_timestamp": true,
+     "deny": [],
+     "destination_ranges": true,
+     "enable_logging": true,
+     "id": true,
+     "log_config": [],
+     "params": [],
+     "self_link": true,
+     "source_ranges": [
+      false
+     ],
+     "target_tags": [
+      false
+     ]
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "ssh_iap",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_compute_firewall"
+  },
+  {
+   "address": "google_compute_firewall.ssh_vendor",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "allow": [
+      {
+       "ports": [
+        "22",
+        "3389"
+       ],
+       "protocol": "tcp"
+      }
+     ],
+     "deny": [],
+     "description": null,
+     "direction": "INGRESS",
+     "disabled": null,
+     "log_config": [],
+     "name": "allow-ssh-vendor",
+     "network": "app",
+     "params": [],
+     "priority": 1000,
+     "project": "demo-guardrail",
+     "source_ranges": [
+      "0.0.0.0/0"
+     ],
+     "source_service_accounts": null,
+     "source_tags": null,
+     "target_service_accounts": null,
+     "target_tags": null,
+     "timeouts": null
+    },
+    "after_sensitive": {
+     "allow": [
+      {
+       "ports": [
+        false,
+        false
+       ]
+      }
+     ],
+     "deny": [],
+     "destination_ranges": [],
+     "log_config": [],
+     "params": [],
+     "source_ranges": [
+      false
+     ]
+    },
+    "after_unknown": {
+     "allow": [
+      {
+       "ports": [
+        false,
+        false
+       ]
+      }
+     ],
+     "creation_timestamp": true,
+     "deny": [],
+     "destination_ranges": true,
+     "enable_logging": true,
+     "id": true,
+     "log_config": [],
+     "params": [],
+     "self_link": true,
+     "source_ranges": [
+      false
+     ]
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "ssh_vendor",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_compute_firewall"
+  },
+  {
+   "address": "google_compute_instance.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "advanced_machine_features": [],
+     "allow_stopping_for_update": null,
+     "attached_disk": [],
+     "boot_disk": [
+      {
+       "auto_delete": true,
+       "disk_encryption_key_raw": null,
+       "disk_encryption_key_rsa": null,
+       "disk_encryption_service_account": null,
+       "force_attach": null,
+       "initialize_params": [
+        {
+         "enable_confidential_compute": null,
+         "image": "debian-cloud/debian-12",
+         "resource_manager_tags": null,
+         "source_image_encryption_key": [],
+         "source_snapshot_encryption_key": [],
+         "storage_pool": null
+        }
+       ],
+       "interface": null,
+       "mode": "READ_WRITE"
+      }
+     ],
+     "can_ip_forward": false,
+     "deletion_protection": false,
+     "description": null,
+     "desired_status": null,
+     "effective_labels": {
+      "goog-terraform-provisioned": "true"
+     },
+     "enable_display": null,
+     "hostname": null,
+     "instance_encryption_key": [],
+     "key_revocation_action_type": null,
+     "labels": null,
+     "machine_type": "e2-small",
+     "metadata": {
+      "block-project-ssh-keys": "true"
+     },
+     "metadata_startup_script": null,
+     "name": "app-1",
+     "network_interface": [
+      {
+       "access_config": [
+        {
+         "public_ptr_domain_name": null
+        }
+       ],
+       "alias_ip_range": [],
+       "ipv6_access_config": [],
+       "nic_type": null,
+       "queue_count": null
+      }
+     ],
+     "network_performance_config": [],
+     "params": [],
+     "project": "demo-guardrail",
+     "resource_policies": null,
+     "scratch_disk": [],
+     "service_account": [
+      {
+       "email": "app-runtime@demo-guardrail.iam.gserviceaccount.com",
+       "scopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+       ]
+      }
+     ],
+     "shielded_instance_config": [
+      {
+       "enable_integrity_monitoring": true,
+       "enable_secure_boot": true,
+       "enable_vtpm": true
+      }
+     ],
+     "tags": [
+      "ssh"
+     ],
+     "terraform_labels": {
+      "goog-terraform-provisioned": "true"
+     },
+     "timeouts": null,
+     "zone": "asia-south1-a"
+    },
+    "after_sensitive": {
+     "advanced_machine_features": [],
+     "attached_disk": [],
+     "boot_disk": [
+      {
+       "disk_encryption_key_raw": true,
+       "disk_encryption_key_rsa": true,
+       "guest_os_features": [],
+       "initialize_params": [
+        {
+         "labels": {},
+         "resource_policies": [],
+         "source_image_encryption_key": [],
+         "source_snapshot_encryption_key": []
+        }
+       ]
+      }
+     ],
+     "confidential_instance_config": [],
+     "effective_labels": {},
+     "guest_accelerator": [],
+     "instance_encryption_key": [],
+     "metadata": {},
+     "network_interface": [
+      {
+       "access_config": [
+        {}
+       ],
+       "alias_ip_range": [],
+       "ipv6_access_config": []
+      }
+     ],
+     "network_performance_config": [],
+     "params": [],
+     "reservation_affinity": [],
+     "scheduling": [],
+     "scratch_disk": [],
+     "service_account": [
+      {
+       "scopes": [
+        false
+       ]
+      }
+     ],
+     "shielded_instance_config": [
+      {}
+     ],
+     "tags": [
+      false
+     ],
+     "terraform_labels": {}
+    },
+    "after_unknown": {
+     "advanced_machine_features": [],
+     "attached_disk": [],
+     "boot_disk": [
+      {
+       "device_name": true,
+       "disk_encryption_key_sha256": true,
+       "guest_os_features": true,
+       "initialize_params": [
+        {
+         "architecture": true,
+         "labels": true,
+         "provisioned_iops": true,
+         "provisioned_throughput": true,
+         "resource_policies": true,
+         "size": true,
+         "snapshot": true,
+         "source_image_encryption_key": [],
+         "source_snapshot_encryption_key": [],
+         "type": true
+        }
+       ],
+       "kms_key_self_link": true,
+       "source": true
+      }
+     ],
+     "confidential_instance_config": true,
+     "cpu_platform": true,
+     "creation_timestamp": true,
+     "current_status": true,
+     "effective_labels": {},
+     "guest_accelerator": true,
+     "id": true,
+     "instance_encryption_key": [],
+     "instance_id": true,
+     "label_fingerprint": true,
+     "metadata": {},
+     "metadata_fingerprint": true,
+     "min_cpu_platform": true,
+     "network_interface": [
+      {
+       "access_config": [
+        {
+         "nat_ip": true,
+         "network_tier": true
+        }
+       ],
+       "alias_ip_range": [],
+       "internal_ipv6_prefix_length": true,
+       "ipv6_access_config": [],
+       "ipv6_access_type": true,
+       "ipv6_address": true,
+       "name": true,
+       "network": true,
+       "network_attachment": true,
+       "network_ip": true,
+       "stack_type": true,
+       "subnetwork": true,
+       "subnetwork_project": true
+      }
+     ],
+     "network_performance_config": [],
+     "params": [],
+     "reservation_affinity": true,
+     "scheduling": true,
+     "scratch_disk": [],
+     "self_link": true,
+     "service_account": [
+      {
+       "scopes": [
+        false
+       ]
+      }
+     ],
+     "shielded_instance_config": [
+      {}
+     ],
+     "tags": [
+      false
+     ],
+     "tags_fingerprint": true,
+     "terraform_labels": {}
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_compute_instance"
+  },
+  {
+   "address": "google_compute_network.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "auto_create_subnetworks": false,
+     "delete_default_routes_on_create": false,
+     "description": null,
+     "enable_ula_internal_ipv6": null,
+     "name": "app",
+     "network_firewall_policy_enforcement_order": "AFTER_CLASSIC_FIREWALL",
+     "network_profile": null,
+     "params": [],
+     "project": "demo-guardrail",
+     "timeouts": null
+    },
+    "after_sensitive": {
+     "params": []
+    },
+    "after_unknown": {
+     "bgp_always_compare_med": true,
+     "bgp_best_path_selection_mode": true,
+     "bgp_inter_region_cost": true,
+     "gateway_ipv4": true,
+     "id": true,
+     "internal_ipv6_range": true,
+     "mtu": true,
+     "network_id": true,
+     "numeric_id": true,
+     "params": [],
+     "routing_mode": true,
+     "self_link": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_compute_network"
+  },
+  {
+   "address": "google_compute_subnetwork.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "description": null,
+     "ip_cidr_range": "10.10.0.0/24",
+     "ip_collection": null,
+     "ipv6_access_type": null,
+     "log_config": [
+      {
+       "aggregation_interval": "INTERVAL_5_SEC",
+       "filter_expr": "true",
+       "flow_sampling": 0.5,
+       "metadata": "INCLUDE_ALL_METADATA",
+       "metadata_fields": null
+      }
+     ],
+     "name": "app-asia-south1",
+     "params": [],
+     "project": "demo-guardrail",
+     "region": "asia-south1",
+     "reserved_internal_range": null,
+     "role": null,
+     "send_secondary_ip_range_if_empty": null,
+     "timeouts": null
+    },
+    "after_sensitive": {
+     "log_config": [
+      {}
+     ],
+     "params": [],
+     "secondary_ip_range": []
+    },
+    "after_unknown": {
+     "creation_timestamp": true,
+     "enable_flow_logs": true,
+     "external_ipv6_prefix": true,
+     "fingerprint": true,
+     "gateway_address": true,
+     "id": true,
+     "internal_ipv6_prefix": true,
+     "ipv6_cidr_range": true,
+     "ipv6_gce_endpoint": true,
+     "log_config": [
+      {}
+     ],
+     "network": true,
+     "params": [],
+     "private_ip_google_access": true,
+     "private_ipv6_google_access": true,
+     "purpose": true,
+     "secondary_ip_range": true,
+     "self_link": true,
+     "stack_type": true,
+     "state": true,
+     "subnetwork_id": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_compute_subnetwork"
+  },
+  {
+   "address": "google_project_iam_member.app_logs",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "condition": [],
+     "member": "serviceAccount:app-runtime@demo-guardrail.iam.gserviceaccount.com",
+     "project": "demo-guardrail",
+     "role": "roles/logging.logWriter"
+    },
+    "after_sensitive": {
+     "condition": []
+    },
+    "after_unknown": {
+     "condition": [],
+     "etag": true,
+     "id": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app_logs",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_project_iam_member"
+  },
+  {
+   "address": "google_project_iam_member.ci_editor",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "condition": [],
+     "member": "serviceAccount:ci@demo-guardrail.iam.gserviceaccount.com",
+     "project": "demo-guardrail",
+     "role": "roles/editor"
+    },
+    "after_sensitive": {
+     "condition": []
+    },
+    "after_unknown": {
+     "condition": [],
+     "etag": true,
+     "id": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "ci_editor",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_project_iam_member"
+  },
+  {
+   "address": "google_service_account.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "account_id": "app-runtime",
+     "create_ignore_already_exists": null,
+     "description": null,
+     "disabled": false,
+     "display_name": "App runtime",
+     "email": "app-runtime@demo-guardrail.iam.gserviceaccount.com",
+     "member": "serviceAccount:app-runtime@demo-guardrail.iam.gserviceaccount.com",
+     "project": "demo-guardrail",
+     "timeouts": null
+    },
+    "after_sensitive": {},
+    "after_unknown": {
+     "id": true,
+     "name": true,
+     "unique_id": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_service_account"
+  },
+  {
+   "address": "google_storage_bucket.reports",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "autoclass": [],
+     "cors": [],
+     "custom_placement_config": [],
+     "default_event_based_hold": null,
+     "effective_labels": {
+      "goog-terraform-provisioned": "true"
+     },
+     "enable_object_retention": null,
+     "encryption": [],
+     "force_destroy": false,
+     "hierarchical_namespace": [],
+     "ip_filter": [],
+     "labels": null,
+     "lifecycle_rule": [],
+     "location": "ASIA-SOUTH1",
+     "logging": [],
+     "name": "demo-guardrail-reports",
+     "public_access_prevention": "inherited",
+     "requester_pays": null,
+     "retention_policy": [],
+     "storage_class": "STANDARD",
+     "terraform_labels": {
+      "goog-terraform-provisioned": "true"
+     },
+     "timeouts": null,
+     "uniform_bucket_level_access": false
+    },
+    "after_sensitive": {
+     "autoclass": [],
+     "cors": [],
+     "custom_placement_config": [],
+     "effective_labels": {},
+     "encryption": [],
+     "hierarchical_namespace": [],
+     "ip_filter": [],
+     "lifecycle_rule": [],
+     "logging": [],
+     "retention_policy": [],
+     "soft_delete_policy": [],
+     "terraform_labels": {},
+     "versioning": [],
+     "website": []
+    },
+    "after_unknown": {
+     "autoclass": [],
+     "cors": [],
+     "custom_placement_config": [],
+     "effective_labels": {},
+     "encryption": [],
+     "hierarchical_namespace": [],
+     "id": true,
+     "ip_filter": [],
+     "lifecycle_rule": [],
+     "logging": [],
+     "project": true,
+     "project_number": true,
+     "retention_policy": [],
+     "rpo": true,
+     "self_link": true,
+     "soft_delete_policy": true,
+     "terraform_labels": {},
+     "time_created": true,
+     "updated": true,
+     "url": true,
+     "versioning": true,
+     "website": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "reports",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_storage_bucket"
+  },
+  {
+   "address": "google_storage_bucket_iam_member.reports_public",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "bucket": "demo-guardrail-reports",
+     "condition": [],
+     "member": "allUsers",
+     "role": "roles/storage.objectViewer"
+    },
+    "after_sensitive": {
+     "condition": []
+    },
+    "after_unknown": {
+     "condition": [],
+     "etag": true,
+     "id": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "reports_public",
+   "provider_name": "registry.terraform.io/hashicorp/google",
+   "type": "google_storage_bucket_iam_member"
+  }
+ ],
+ "terraform_version": "1.9.8",
+ "timestamp": "2026-12-17T00:00:00Z",
+ "variables": {
+  "access_token": {
+   "value": "offline-plan-no-credentials"
+  },
+  "project": {
+   "value": "demo-guardrail"
+  },
+  "region": {
+   "value": "asia-south1"
+  }
+ }
+}

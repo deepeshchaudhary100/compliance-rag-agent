@@ -38,9 +38,12 @@ dev = ["pytest>=8.2", "ruff>=0.5", "mcp>=2.3"]
 local-embed = ["fastembed>=0.3"]
 # The MCP server runs on the user's computer, not in the server image.
 mcp = ["mcp>=2.3"]
+# The PR compliance guardrail (cra-audit, guardrail/action.yml) runs in a CI runner.
+audit = ["pydantic>=2.7"]
 
 [project.scripts]
 cra-mcp = "cra.mcp.server:main"
+cra-audit = "cra.audit.cli:main"
 
 [build-system]
 requires = ["hatchling"]

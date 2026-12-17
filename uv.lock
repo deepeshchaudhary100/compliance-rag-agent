@@ -333,6 +333,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+audit = [
+    { name = "pydantic" },
+]
 dev = [
     { name = "mcp" },
     { name = "pytest" },
@@ -380,6 +383,7 @@ requires-dist = [
     { name = "itsdangerous", marker = "extra == 'server'", specifier = ">=2.2" },
     { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
+    { name = "pydantic", marker = "extra == 'audit'", specifier = ">=2.7" },
     { name = "pydantic", marker = "extra == 'server'", specifier = ">=2.7" },
     { name = "pydantic-settings", marker = "extra == 'server'", specifier = ">=2.3" },
     { name = "pypdf", marker = "extra == 'server'", specifier = ">=4.2" },
@@ -394,7 +398,7 @@ requires-dist = [
     { name = "tokenizers", marker = "extra == 'server'", specifier = ">=0.15,<1" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'server'", specifier = ">=0.30" },
 ]
-provides-extras = ["server", "dev", "local-embed", "mcp"]
+provides-extras = ["server", "dev", "local-embed", "mcp", "audit"]
 
 [[package]]
 name = "cryptography"
