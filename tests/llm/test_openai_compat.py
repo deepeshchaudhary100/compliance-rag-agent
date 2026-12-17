@@ -297,3 +297,76 @@ def test_repeated_malformed_tool_calls_move_on_without_a_bench_and_say_why():
         _chat(handler).generate([Message("user", "q")], TOOLS)
     assert err.value.retry_after == 0  # the next model answers; this one is not benched
     assert "tool_use_failed" in str(err.value)  # the reason shows on /admin/usage
+
+
+def _passages(n: int, chars: int) -> str:
+    return json.dumps(
+        {
+            "passages": [
+                {"chunk_id": f"nist-800-53r5:AC-{i}:0", "text": "x" * chars} for i in range(n)
+            ]
+        }
+    )
+
+
+def _long_conversation(tool_chars: int) -> list[Message]:
+    call = ToolCall("search_controls", {"query": "least privilege"})
+    return [
+        Message("system", "You answer compliance questions with citations."),
+        Message("user", "What does AC-6 require?"),
+        Message("assistant", "", tool_calls=[call]),
+        Message("tool", _passages(5, tool_chars), tool_name="search_controls"),
+        Message("assistant", "", tool_calls=[call]),
+        Message("tool", _passages(5, tool_chars // 2), tool_name="search_controls"),
+    ]
+
+
+def test_long_retrieved_passages_are_shortened_under_the_groq_limit():
+    from cra.llm.openai_compat import estimate_tokens
+
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return _reply({"role": "assistant", "content": "ok"})
+
+    # About 9,500 estimated tokens: Groq answers 413 above the model's 8,000 TPM limit.
+    msgs = _long_conversation(4000)
+    _chat(handler).generate(msgs, TOOLS)
+    body = seen["body"]
+    assert estimate_tokens(body["messages"], body["tools"]) <= 6000
+    # The question and the system prompt are untouched; chunk IDs survive for citations.
+    assert body["messages"][0]["content"] == msgs[0].content
+    assert body["messages"][1]["content"] == "What does AC-6 require?"
+    first = json.loads(body["messages"][3]["content"])
+    assert [p["chunk_id"] for p in first["passages"]] == [
+        f"nist-800-53r5:AC-{i}:0" for i in range(5)
+    ]
+    assert first["passages"][0]["text"].endswith("shortened to fit the model's input limit]")
+
+
+def test_short_requests_are_sent_unchanged_and_zero_turns_the_cap_off():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return _reply({"role": "assistant", "content": "ok"})
+
+    small = _long_conversation(300)
+    _chat(handler).generate(small, TOOLS)
+    assert seen[0]["messages"] == to_openai_messages(small)
+    big = _long_conversation(4000)
+    _chat(handler, openai_compat_max_input_tokens=0).generate(big, TOOLS)
+    assert seen[1]["messages"] == to_openai_messages(big)
+
+
+def test_non_json_tool_result_is_cut_with_a_marker():
+    from cra.llm.openai_compat import fit_to_budget
+
+    msgs = [
+        {"role": "user", "content": "q"},
+        {"role": "tool", "tool_call_id": "c1", "content": "y" * 40000},
+    ]
+    out = fit_to_budget(msgs, None, 2000)
+    assert len(out[1]["content"]) < 7000 and out[1]["content"].endswith("input limit]")
+    assert msgs[1]["content"] == "y" * 40000  # the caller's list is not changed
