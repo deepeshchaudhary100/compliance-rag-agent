@@ -16,6 +16,7 @@ Live demo: [rag.vexibit.com](https://rag.vexibit.com). The examples and the demo
 - **Live web search.** For what the indexed standards cannot know (a new RBI circular, the latest PCI DSS version, a recent advisory), the agent can call `web_search`, a separate Gemini call grounded with Google Search. Gemini does not allow search grounding and function calling in one request. Web results come back with their URLs, are cited like any other chunk, and are treated as untrusted data. Turn it off with `WEB_SEARCH_ENABLED=false`.
 - **Multi-provider chat with failover.** Chat runs on Gemini or any OpenAI-compatible API (Groq by default, also OpenRouter, Cerebras or OpenAI) through one small adapter. When the primary is rate-limited or down, requests move to the fallback and the primary is skipped for a cooldown, so a used-up daily quota does not slow every request. Each trace records which model answered. Embeddings and web search stay on Gemini; if web search is unavailable the agent answers from the indexed sources.
 - **GCP audit.** 22 deterministic rules for IAM, firewall, network, VM, Cloud Storage, Cloud SQL and BigQuery settings, each mapped to NIST, PCI where it applies, and CIS GCP Foundation Benchmark v3.0.0 numbers. Reads `terraform show -json`, Cloud Asset Inventory exports or a snapshot JSON.
+- **PR compliance guardrail.** A GitHub Action ([`guardrail/`](guardrail/README.md)) runs the same rules on `terraform show -json` of a plan in the CI runner and comments on the pull request: failing controls with NIST CSF 2.0 / ISO 27001 mappings, the file and line, and a draft HCL fix to copy. The check fails on high findings, so a misconfiguration is blocked before `terraform apply`, with no load on the server.
 - **Draft fixes.** A Terraform block per finding (for example, an IAP-only firewall rule or `public_access_prevention = "enforced"`), checked with `terraform fmt` in CI.
 - **Prompt-injection resistant audit.** Findings come from code, not the model, and are computed before the model runs. The model gets them as data; if its answer leaves any finding (rule and resource) out, the agent appends it, and uncited text that is not about the findings is replaced with "I don't know". The eval includes injection cases with instructions hidden in a bucket name, an IAM member and the question itself.
 
@@ -139,6 +140,10 @@ The rules are deterministic code; the model never decides a finding. Control IDs
 | GCP-BQ-001 | Publicly accessible BigQuery dataset | high | AC-3, PCI 7.2.1, CIS GCP 7.1 |
 
 With Docker: `mkdir -p data && sudo chown 10001:10001 data` (the container runs as uid 10001), `docker compose up -d`, then `docker compose run --rm app python scripts/fetch_corpus.py` and `docker compose run --rm app python scripts/ingest.py`. Deployment to an Oracle Cloud VM is in [`deploy/README.md`](deploy/README.md).
+
+### PR compliance guardrail (GitHub Action)
+
+`cra-audit check plan.json` audits `terraform show -json` output on any machine, and [`guardrail/action.yml`](guardrail/action.yml) wraps it for pull requests: a summary comment (kept up to date), inline review comments on the changed `resource` blocks with their draft fixes, annotations, and a failing check at the chosen severity. Only resources the plan creates or changes are reported. It runs in the GitHub runner and needs nothing from the VM. Usage, inputs and the demo (`examples/guardrail`, planned offline in [`guardrail-demo.yml`](.github/workflows/guardrail-demo.yml)) are in [`guardrail/README.md`](guardrail/README.md); the design is [ADR 0014](docs/adr/0014-pr-compliance-guardrail.md).
 
 ## API
 

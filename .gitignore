@@ -14,3 +14,7 @@ data/index/
 *.tfstate.*
 terraform.tfvars
 .terraform.lock.hcl
+
+# Guardrail demo plan output (made in CI)
+examples/guardrail/tfplan
+examples/guardrail/plan.json

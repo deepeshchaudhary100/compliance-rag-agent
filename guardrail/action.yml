@@ -1,0 +1,131 @@
+name: Terraform compliance guardrail
+description: >
+  Audit a `terraform show -json` plan with deterministic GCP rules mapped to NIST SP 800-53,
+  PCI DSS v4.0 and CIS GCP, then comment the failing controls and draft HCL fixes on the PR.
+author: deepeshchaudhary100
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  plan-json:
+    description: Path to `terraform show -json` output (a saved plan, or state).
+    required: true
+  working-directory:
+    description: Root module directory, used to point each finding at its .tf file and line.
+    default: "."
+  fail-on:
+    description: Fail the step when a finding has this severity or higher (high, medium, low, never).
+    default: high
+  only-changed:
+    description: Report only resources the plan creates, updates or replaces.
+    default: "true"
+  comment:
+    description: Post (and keep updating) one summary comment on the pull request.
+    default: "true"
+  inline:
+    description: Also post inline review comments on the changed .tf lines.
+    default: "true"
+  crosswalk:
+    description: Download NIST's CSF 2.0 and ISO 27001 crosswalks (cached weekly) to map each control.
+    default: "true"
+  github-token:
+    description: Token for the PR comments; needs pull-requests write.
+    default: ${{ github.token }}
+  verbose:
+    description: Debug logging, including every GitHub API call and its status.
+    default: "false"
+
+outputs:
+  findings:
+    description: Number of findings reported.
+    value: ${{ steps.audit.outputs.findings }}
+  high:
+    description: Number of high-severity findings.
+    value: ${{ steps.audit.outputs.high }}
+  failed:
+    description: "true when a finding met the fail-on threshold."
+    value: ${{ steps.audit.outputs.failed }}
+  report:
+    description: Path to the JSON report.
+    value: ${{ steps.audit.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+    - name: Install cra-audit (exact versions from uv.lock)
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}/..
+      run: |
+        set -euo pipefail
+        venv="$RUNNER_TEMP/cra-guardrail-venv"
+        uv venv -q -p 3.12 "$venv"
+        uv export --directory "$ACTION_ROOT" --frozen --extra audit --no-emit-project \
+          -o "$RUNNER_TEMP/cra-guardrail-requirements.txt"
+        uv pip install -q -p "$venv" --require-hashes -r "$RUNNER_TEMP/cra-guardrail-requirements.txt"
+        uv pip install -q -p "$venv" --no-deps "$ACTION_ROOT"
+        echo "CRA_AUDIT=$venv/bin/cra-audit" >> "$GITHUB_ENV"
+        echo "CRA_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+
+    - name: Week for the crosswalk cache
+      id: week
+      if: inputs.crosswalk == 'true'
+      shell: bash
+      run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the NIST crosswalk
+      id: xw-cache
+      if: inputs.crosswalk == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}/cra-crosswalk.json
+        key: cra-crosswalk-${{ steps.week.outputs.week }}
+        restore-keys: cra-crosswalk-
+
+    - name: Fetch the NIST crosswalk (CSF 2.0, ISO 27001)
+      if: inputs.crosswalk == 'true' && steps.xw-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # Optional: an older cached file, or none, still lets the audit run.
+        "$CRA_AUDIT" -v fetch-crosswalk "$RUNNER_TEMP/cra-crosswalk.json" \
+          || echo "::warning title=cra-guardrail::NIST crosswalk download failed; findings keep their 800-53, PCI and CIS ids"
+
+    - name: Audit the plan
+      id: audit
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        PLAN: ${{ inputs.plan-json }}
+        WORKDIR: ${{ inputs.working-directory }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        ONLY_CHANGED: ${{ inputs.only-changed }}
+        COMMENT: ${{ inputs.comment }}
+        INLINE: ${{ inputs.inline }}
+        VERBOSE: ${{ inputs.verbose }}
+      run: |
+        set -uo pipefail
+        report="$RUNNER_TEMP/cra-guardrail.json"
+        args=(check "$PLAN" --tf-dir "$WORKDIR" --repo-root "$GITHUB_WORKSPACE"
+              --fail-on "$FAIL_ON" --json-out "$report" --github)
+        [ "$ONLY_CHANGED" = "true" ] && args+=(--only-changed)
+        [ "$COMMENT" = "true" ] || args+=(--no-comment)
+        [ "$INLINE" = "true" ] || args+=(--no-inline)
+        [ -s "$RUNNER_TEMP/cra-crosswalk.json" ] && args+=(--crosswalk "$RUNNER_TEMP/cra-crosswalk.json")
+        pre=()
+        [ "$VERBOSE" = "true" ] && pre=(-v)
+        "$CRA_AUDIT" "${pre[@]}" "${args[@]}"
+        code=$?
+        if [ -s "$report" ]; then
+          "$CRA_PYTHON" - "$report" >> "$GITHUB_OUTPUT" <<'PY'
+        import json, sys
+        r = json.load(open(sys.argv[1]))
+        print(f"findings={len(r['findings'])}")
+        print(f"high={r['counts']['high']}")
+        PY
+        fi
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        echo "failed=$([ "$code" = 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        exit "$code"
