@@ -32,3 +32,5 @@ flowchart LR
 
 ## Why these pieces
 See the ADRs in `docs/adr/`.
+
+The full system, layer by layer, is in [`SYSTEM_OVERVIEW.md`](SYSTEM_OVERVIEW.md).
