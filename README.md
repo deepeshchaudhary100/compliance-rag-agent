@@ -26,35 +26,11 @@
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  user(["Browser, API client or MCP host"]) --> waf["OCI Load Balancer + WAF"]
-  subgraph vm["Oracle Cloud VM: Docker Compose"]
-    caddy["Caddy: TLS, CSP, SSE streaming"] --> api["FastAPI: auth, rate limits, request IDs"]
-    api --> agent["Agent loop: citation check"]
-    agent -->|search_controls| retr["Hybrid retriever"]
-    retr --> bm25[("BM25")]
-    retr --> chroma[("ChromaDB vectors")]
-    retr --> rerank["FlashRank reranker"]
-    agent -->|audit_gcp, propose_fix| rules["22 audit rules + Terraform fix drafts"]
-    agent -->|map_control| xwalk[("NIST crosswalks")]
-    api --> dbs[("SQLite: app, docs, ops")]
-    timers["systemd timers: deploy, index, discover, eval, backup, health"] -.-> api
-  end
-  waf --> caddy
-  agent -->|function calling| chain["10-model chain: Gemini + Groq"]
-  agent -->|web_search| gsearch["Gemini + Google Search"]
-  retr -->|query embeddings| emb["gemini-embedding-001"]
-  sources[("NIST, PCI DSS, RBI, NPCI, cloud docs")] --> ingest["fetch, parse, chunk, embed"]
-  ingest --> bm25
-  ingest --> chroma
-  ci["GitHub Actions: tests, eval gate, pip-audit, Trivy"] --> ghcr[("GHCR multi-arch image")]
-  ghcr -->|pull-based deploy| vm
-  pr["Pull request with Terraform"] --> guard["cra-audit GitHub Action"]
-  guard -->|comments, suggestions, SARIF| pr
-```
+[![Architecture: users, OCI load balancer and WAF, the VM with Caddy, FastAPI, agent, tools and hybrid retriever, model providers, corpus and GitHub CI](docs/architecture.png)](docs/architecture.png)
 
-Request flow, sequence diagram and every component: [`docs/SYSTEM_OVERVIEW.md`](docs/SYSTEM_OVERVIEW.md). Design decisions: [`docs/adr/`](docs/adr) (14 ADRs).
+The same view as a Mermaid diagram, a chat sequence diagram and every component are in [`docs/SYSTEM_OVERVIEW.md`](docs/SYSTEM_OVERVIEW.md#component-diagram).
+
+Design decisions: [`docs/adr/`](docs/adr) (14 ADRs).
 
 ## Tech stack
 

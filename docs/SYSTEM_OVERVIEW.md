@@ -2,7 +2,7 @@
 
 Everything that makes up the Compliance RAG Agent, layer by layer: the agent and its tools, the RAG and LLM pipeline, the guardrail, evaluation, the jobs that keep it running, the infrastructure, CI/CD, data and auth, the API and a map of the repository. Each section links to the code or config that defines it. Design decisions are in [`adr/`](adr).
 
-**Contents:** [At a glance](#at-a-glance) · [Chat request flow](#chat-request-flow) · [Agent and tools](#agent-and-tools) · [Corpus](#corpus) · [Index and retrieval](#index-and-retrieval) · [LLM layer](#llm-layer) · [GCP audit](#gcp-audit) · [PR compliance guardrail](#pr-compliance-guardrail) · [NIST crosswalks](#nist-crosswalks) · [Evaluation and self-learning](#evaluation-and-self-learning) · [Ops loops](#ops-loops-systemd) · [Infrastructure and edge security](#infrastructure-and-edge-security) · [CI/CD and supply chain](#cicd-and-supply-chain) · [Data and auth](#data-and-auth) · [API](#api) · [MCP server](#mcp-server) · [Repository map](#repository-map) · [What broke and what I changed](#what-broke-and-what-i-changed)
+**Contents:** [At a glance](#at-a-glance) · [Component diagram](#component-diagram) · [Chat request flow](#chat-request-flow) · [Agent and tools](#agent-and-tools) · [Corpus](#corpus) · [Index and retrieval](#index-and-retrieval) · [LLM layer](#llm-layer) · [GCP audit](#gcp-audit) · [PR compliance guardrail](#pr-compliance-guardrail) · [NIST crosswalks](#nist-crosswalks) · [Evaluation and self-learning](#evaluation-and-self-learning) · [Ops loops](#ops-loops-systemd) · [Infrastructure and edge security](#infrastructure-and-edge-security) · [CI/CD and supply chain](#cicd-and-supply-chain) · [Data and auth](#data-and-auth) · [API](#api) · [MCP server](#mcp-server) · [Repository map](#repository-map) · [What broke and what I changed](#what-broke-and-what-i-changed)
 
 ## At a glance
 
@@ -21,6 +21,38 @@ Everything that makes up the Compliance RAG Agent, layer by layer: the agent and
 | Edge | Caddy (TLS, security headers, SSE flushing) in Docker Compose | [`Caddyfile`](../Caddyfile) |
 | Data | SQLite (`app.db`, `docs.db`, `ops.db`, admin databases), Chroma and BM25 index files | [`access/store.py`](../src/cra/access/store.py), [`ops/store.py`](../src/cra/ops/store.py) |
 | CI/CD | GitHub Actions: lint, tests, Terraform checks, offline eval, eval gate, `pip-audit`, Trivy, multi-arch image, OIDC deploy hook | [`.github/workflows/`](../.github/workflows) |
+
+## Component diagram
+
+[`architecture.png`](architecture.png) shows the same system as a cloud architecture diagram drawn in Eraser.
+
+```mermaid
+flowchart LR
+  user(["Browser, API client or MCP host"]) --> waf["OCI Load Balancer + WAF"]
+  subgraph vm["Oracle Cloud VM: Docker Compose"]
+    caddy["Caddy: TLS, CSP, SSE streaming"] --> api["FastAPI: auth, rate limits, request IDs"]
+    api --> agent["Agent loop: citation check"]
+    agent -->|search_controls| retr["Hybrid retriever"]
+    retr --> bm25[("BM25")]
+    retr --> chroma[("ChromaDB vectors")]
+    retr --> rerank["FlashRank reranker"]
+    agent -->|audit_gcp, propose_fix| rules["22 audit rules + Terraform fix drafts"]
+    agent -->|map_control| xwalk[("NIST crosswalks")]
+    api --> dbs[("SQLite: app, docs, ops")]
+    timers["systemd timers: deploy, index, discover, eval, backup, health"] -.-> api
+  end
+  waf --> caddy
+  agent -->|function calling| chain["10-model chain: Gemini + Groq"]
+  agent -->|web_search| gsearch["Gemini + Google Search"]
+  retr -->|query embeddings| emb["gemini-embedding-001"]
+  sources[("NIST, PCI DSS, RBI, NPCI, cloud docs")] --> ingest["fetch, parse, chunk, embed"]
+  ingest --> bm25
+  ingest --> chroma
+  ci["GitHub Actions: tests, eval gate, pip-audit, Trivy"] --> ghcr[("GHCR multi-arch image")]
+  ghcr -->|pull-based deploy| vm
+  pr["Pull request with Terraform"] --> guard["cra-audit GitHub Action"]
+  guard -->|comments, suggestions, SARIF| pr
+```
 
 ## Chat request flow
 
