@@ -1,0 +1,40 @@
+# Downloads the server's latest valid eval (GET /api/eval/results) and checks it against
+# eval/thresholds.json, so the numbers committed in eval/ and the README can be refreshed
+# from the live run without SSH. Run it by hand (Actions > eval-sync > Run workflow) after
+# an eval finishes. The job log prints results.json and results.md between BEGIN/END
+# markers, ready to commit to eval/.
+name: eval-sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: GET /api/eval/results
+        run: |
+          set -euxo pipefail
+          curl -fsS --retry 3 --retry-delay 20 --max-time 30 \
+            https://rag.vexibit.com/api/eval/results -o /tmp/eval.json
+          mkdir -p out
+          python3 - <<'PY'
+          import json
+          body = json.load(open("/tmp/eval.json"))
+          with open("out/results.json", "w") as f:
+              f.write(json.dumps(body["json"], indent=2) + "\n")
+          with open("out/results.md", "w") as f:
+              f.write(body.get("markdown") or "")
+          PY
+      - name: Quality gate on the downloaded run
+        run: python3 scripts/eval_gate.py out/results.json eval/thresholds.json
+      - name: Print the files
+        run: |
+          for f in results.json results.md; do
+            echo "----- BEGIN $f -----"; cat "out/$f"; echo "----- END $f -----"
+          done

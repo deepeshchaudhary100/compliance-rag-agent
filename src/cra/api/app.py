@@ -765,6 +765,27 @@ def create_app(
             }
         raise HTTPException(404, "No evaluation results yet")
 
+    @app.get("/api/eval/results")
+    @rate
+    def eval_results(request: Request):
+        """The server's latest valid eval, whole: results.json and results.md exactly as the
+        run wrote them. Only metrics and model names; the eval-sync workflow downloads them
+        so the repository's eval/ and README match the live run."""
+        eval_dir = settings.data_dir / "eval"
+        try:
+            res = json.loads((eval_dir / "results.json").read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "No evaluation results on the server yet") from None
+        if not isinstance(res, dict) or (
+            res.get("dense_fallbacks", 1) != 0 or res.get("metric_version", 1) < 2
+        ):
+            raise HTTPException(404, "The server's last eval is not a valid baseline")
+        try:
+            markdown = (eval_dir / "results.md").read_text()
+        except OSError:
+            markdown = None
+        return {"json": res, "markdown": markdown}
+
     @app.get("/api/crosswalk/{control}")
     @rate
     def crosswalk_lookup(request: Request, control: str):
