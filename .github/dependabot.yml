@@ -1,15 +1,26 @@
 version: 2
+# One PR per ecosystem per week (groups): merging one bump no longer makes the next one
+# rebase and rerun CI, which queued five PRs behind each other on main.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    groups:
+      actions:
+        patterns: ["*"]
   # Updates uv.lock (and pyproject.toml when a range must move).
   - package-ecosystem: uv
     directory: /
     schedule: {interval: weekly}
+    groups:
+      python:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
+    groups:
+      docker:
+        patterns: ["*"]
     ignore:
       # pyproject.toml requires Python <3.13: raise both together, by hand.
       - dependency-name: python
