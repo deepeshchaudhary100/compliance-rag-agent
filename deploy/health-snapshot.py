@@ -169,23 +169,30 @@ def jobs() -> list[dict]:
                 row["last_run"] = row["last_run"] or systemd_time(timer.get("LastTriggerUSec", ""))
         except Exception:  # noqa: BLE001 - a path unit or no timer: no next run
             pass
-        if row["result"] not in (None, "success") and svc.get("InvocationID"):
-            row["last_lines"] = last_lines(name, svc["InvocationID"])
+        if row["result"] not in (None, "success"):
+            row["last_lines"] = last_lines(name, svc.get("InvocationID", ""))
         rows.append(row)
     return rows
 
 
 def last_lines(name: str, invocation: str) -> list[str]:
-    """The failed run's own last journal lines, so the page shows why without SSH."""
-    try:
-        out = run(
-            [JOURNALCTL, f"_SYSTEMD_INVOCATION_ID={invocation}", "-o", "cat", "--no-pager"]
-            + ["-n", str(LAST_LINES)],
-            timeout=20,
-        )
-    except Exception as e:  # noqa: BLE001
-        return [f"(journal: {str(e)[:150]})"]
-    return [line[:300] for line in out.splitlines() if line.strip()][-LAST_LINES:]
+    """The failed run's own last journal lines, so the page shows why without SSH. By
+    invocation id when systemd kept one, else the unit's last lines (its last run)."""
+    matches = [f"_SYSTEMD_INVOCATION_ID={invocation}"] if invocation else []
+    matches.append(f"--unit={name}.service")
+    note = ""
+    for match in matches:
+        try:
+            out = run(
+                [JOURNALCTL, match, "-o", "cat", "--no-pager", "-n", str(LAST_LINES)], timeout=20
+            )
+        except Exception as e:  # noqa: BLE001
+            note = f"(journal: {str(e)[:150]})"
+            continue
+        lines = [x[:300] for x in out.splitlines() if x.strip() and not x.startswith("-- ")]
+        if lines:
+            return lines[-LAST_LINES:]
+    return [note] if note else []
 
 
 def disks() -> list[dict]:

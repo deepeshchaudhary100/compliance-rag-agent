@@ -19,6 +19,14 @@
 set -euo pipefail
 EVAL_DIR=/opt/cra/data/eval
 
+# The app container runs as uid 10001: a data folder this script (root) creates first
+# must be handed to it, or the container's writes fail with "Permission denied" (the
+# weekly report created data/discovery as root, and discovery failed from then on).
+app_owned() {
+  mkdir -p "$@"
+  chown -R 10001:10001 "$@" 2>/dev/null || echo "could not hand $* to uid 10001" >&2
+}
+
 # Exit 0 when an eval is due for the results in $1, else print why not and exit 1.
 check_due() {
   local dir=$1
@@ -139,6 +147,7 @@ case ${1:-} in
     cd /opt/cra
     exec 9>/run/cra-eval.lock
     flock -w 3600 9 || { echo "eval/reindex busy for an hour; discovery next week" >&2; exit 0; }
+    app_owned data/discovery
     docker compose run --rm -T app python scripts/discover.py </dev/null
     exit 0 ;;
   --selftest)
@@ -155,6 +164,7 @@ case ${1:-} in
     fi
     exec 9>/run/cra-eval.lock
     flock -w 3600 9 || { echo "eval/reindex busy for an hour; self-test next week" >&2; exit 0; }
+    app_owned data/selftest
     docker compose run --rm -T app python scripts/selftest.py </dev/null
     exit 0 ;;
   --report)
@@ -165,7 +175,7 @@ case ${1:-} in
       echo "report not due: sent $(date -r "$sent" -u +%F)"; exit 0
     fi
     if docker compose run --rm -T app python scripts/weekly_report.py </dev/null; then
-      mkdir -p data/discovery && touch "$sent"
+      app_owned data/discovery && touch "$sent" && app_owned data/discovery
     fi
     exit 0 ;;
   --cleanup) cleanup; exit 0 ;;
