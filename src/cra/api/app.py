@@ -1295,7 +1295,7 @@ def create_app(
             mark = "&#10003; " if state == "complete" else ""
             return (
                 f"<p><b>Step {n}: {title}</b> &mdash; {mark}{esc(state)}. {detail}<br>"
-                f"<form method='post' action='{action}' style='display:inline'>"
+                f"<form method='post' action='{action}' class='inline-form'>"
                 f"<button type='submit'{dis}>{label}</button></form></p>"
             )
 

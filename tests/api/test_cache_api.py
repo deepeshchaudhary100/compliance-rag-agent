@@ -1,6 +1,8 @@
 """Repeated questions are served from the cache without using quota; usage is visible."""
 
 import base64
+import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -555,3 +557,28 @@ def test_ingest_records_the_embedding_quota_cooldown(tmp_path, monkeypatch):
         assert not status["gemini:gemini-embedding-001"]["active"]
     finally:
         get_settings.cache_clear()
+
+
+# The site's CSP is style-src 'self' (Caddyfile): the browser blocks every inline style
+# attribute and <style> tag and logs a console error for each. None may come back.
+_INLINE_STYLE = re.compile(r"""\sstyle\s*=|<style[\s>]""", re.I)
+
+
+def test_source_has_no_inline_styles():
+    src = Path(__file__).resolve().parents[2] / "src" / "cra"
+    hits = [
+        f"{p.relative_to(src)}:{n}"
+        for p in src.rglob("*")
+        if p.suffix in {".py", ".html", ".js"}
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+        if _INLINE_STYLE.search(line)
+    ]
+    assert hits == []
+
+
+def test_usage_page_has_no_inline_styles(env):
+    _, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage")
+    assert page.status_code == 200 and "class='inline-form'" in page.text
+    assert not _INLINE_STYLE.search(page.text)
