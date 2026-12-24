@@ -102,6 +102,26 @@ RULES: dict[str, RuleMeta] = {
     "GCP-BQ-001": RuleMeta(
         "Publicly accessible BigQuery dataset", "high", ["AC-3", "PCI 7.2.1", "CIS GCP 7.1"]
     ),
+    "GCP-BQ-002": RuleMeta(
+        "BigQuery dataset without a default customer-managed key",
+        "low",
+        ["SC-12", "SC-28", "CIS GCP 7.3"],
+    ),
+    "GCP-GCS-003": RuleMeta("Bucket without a customer-managed key", "low", ["SC-12", "SC-28"]),
+    "GCP-SQL-005": RuleMeta(
+        "Cloud SQL disk without a customer-managed key", "low", ["SC-12", "SC-28"]
+    ),
+    "GCP-KMS-001": RuleMeta(
+        "KMS key not rotated within 90 days",
+        "medium",
+        ["SC-12", "PCI 3.7.4", "CIS GCP 1.10"],
+    ),
+    "GCP-GKE-001": RuleMeta("GKE Workload Identity off", "medium", ["AC-6", "IA-5"]),
+    "GCP-GKE-002": RuleMeta("GKE Shielded nodes off", "medium", ["SI-7"]),
+    "GCP-GKE-003": RuleMeta(
+        "GKE control plane open to the internet", "high", ["SC-7", "AC-17", "PCI 1.3.1"]
+    ),
+    "GCP-GKE-004": RuleMeta("GKE NetworkPolicy enforcement off", "medium", ["SC-7", "AC-4"]),
 }
 FULL_API_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 SA_IMPERSONATION_ROLES = {"roles/iam.serviceAccountUser", "roles/iam.serviceAccountTokenCreator"}
@@ -262,6 +282,50 @@ def _public_datasets(snapshot: Snapshot, now: datetime):
             yield ds.name, f"Dataset access granted to {', '.join(sorted(public))}"
 
 
+def _no_cmek(attr: str, what: str):
+    def check(snapshot: Snapshot, now: datetime):
+        for item in getattr(snapshot, attr):
+            if not item.cmek:
+                yield item.name, f"{what} uses Google-managed encryption keys, not a Cloud KMS key"
+
+    return check
+
+
+def _kms_rotation(snapshot: Snapshot, now: datetime):
+    for key in snapshot.kms_keys:
+        if key.purpose != "ENCRYPT_DECRYPT":
+            continue  # asymmetric and MAC keys cannot rotate automatically
+        name = f"{key.key_ring}/{key.name}" if key.key_ring else key.name
+        if key.rotation_days is None:
+            yield key.name, f"Key {name} has no automatic rotation"
+        elif key.rotation_days > MAX_KEY_AGE.days:
+            yield key.name, f"Key {name} rotates every {key.rotation_days:g} days"
+
+
+def _clusters(snapshot: Snapshot):
+    return (c for c in snapshot.gke_clusters if not c.autopilot)
+
+
+def _gke_flag(attr: str, detail: str):
+    def check(snapshot: Snapshot, now: datetime):
+        for cluster in _clusters(snapshot):
+            if not getattr(cluster, attr):
+                yield cluster.name, detail
+
+    return check
+
+
+def _gke_public_endpoint(snapshot: Snapshot, now: datetime):
+    for cluster in snapshot.gke_clusters:  # Autopilot clusters can expose it too
+        if not cluster.public_endpoint:
+            continue
+        if cluster.authorized_networks is None:
+            yield cluster.name, "Public control-plane endpoint with no authorized networks"
+        elif OPEN_RANGES & set(cluster.authorized_networks):
+            ranges = ", ".join(sorted(OPEN_RANGES & set(cluster.authorized_networks)))
+            yield cluster.name, f"Control-plane authorized networks include {ranges}"
+
+
 CHECKS: dict[str, Callable[[Snapshot, datetime], Iterator[tuple[str, str]]]] = {
     "GCP-FW-001": _fw_ssh,
     "GCP-FW-002": _fw_rdp,
@@ -285,6 +349,16 @@ CHECKS: dict[str, Callable[[Snapshot, datetime], Iterator[tuple[str, str]]]] = {
     "GCP-SQL-003": _sql_flag("public_ip", True, "Has a public IP address"),
     "GCP-SQL-004": _sql_flag("backups_enabled", False, "Automated backups are off"),
     "GCP-BQ-001": _public_datasets,
+    "GCP-BQ-002": _no_cmek("bigquery_datasets", "Dataset"),
+    "GCP-GCS-003": _no_cmek("buckets", "Bucket"),
+    "GCP-SQL-005": _no_cmek("sql_instances", "Instance disk"),
+    "GCP-KMS-001": _kms_rotation,
+    "GCP-GKE-001": _gke_flag(
+        "workload_identity", "Workload Identity is off (pods use the node's service account)"
+    ),
+    "GCP-GKE-002": _gke_flag("shielded_nodes", "Shielded GKE nodes are off"),
+    "GCP-GKE-003": _gke_public_endpoint,
+    "GCP-GKE-004": _gke_flag("network_policy", "No NetworkPolicy enforcement (or Dataplane V2)"),
 }
 
 

@@ -29,11 +29,6 @@ FAMILIES: dict[str, Family] = {
     "egress": Family("Unrestricted network egress", ("SC-7", "PCI 1.3.2"), "medium"),
     "private": Family("Service reachable from public networks", ("SC-7",), "medium"),
     "cmek": Family("Not encrypted with a customer-managed key", ("SC-12", "SC-28"), "low"),
-    "key-rotation": Family(
-        "Encryption key not rotated within 90 days",
-        ("SC-12", "PCI 3.7.4", "CIS GCP 1.10"),
-        "medium",
-    ),
     "key-protect": Family("Encryption key can be destroyed", ("SC-12",), "medium"),
     "audit-log": Family(
         "Audit logging is off or incomplete", ("AU-2", "AU-12", "PCI 10.2.1"), "medium"
@@ -98,6 +93,11 @@ SAME_AS: dict[str, str] = {
     "CKV_GCP_60": "GCP-SQL-003",
     "CKV_GCP_14": "GCP-SQL-004",
     "CKV_GCP_15": "GCP-BQ-001",
+    "CKV_GCP_81": "GCP-BQ-002",
+    "CKV_GCP_43": "GCP-KMS-001",
+    "CKV_GCP_71": "GCP-GKE-002",
+    "CKV_GCP_18": "GCP-GKE-003",  # authorized networks include 0.0.0.0/0
+    "CKV_GCP_12": "GCP-GKE-004",
     # Trivy
     "AVD-GCP-0071": "GCP-FW-001",
     "AVD-GCP-0070": "GCP-FW-002",
@@ -116,6 +116,10 @@ SAME_AS: dict[str, str] = {
     "AVD-GCP-0017": "GCP-SQL-002",
     "AVD-GCP-0024": "GCP-SQL-004",
     "AVD-GCP-0046": "GCP-BQ-001",
+    "AVD-GCP-0066": "GCP-GCS-003",
+    "AVD-GCP-0065": "GCP-KMS-001",
+    "AVD-GCP-0055": "GCP-GKE-002",
+    "AVD-GCP-0056": "GCP-GKE-004",
 }
 
 # family -> check ids
@@ -131,16 +135,15 @@ _FAMILY_CHECKS: dict[str, list[str]] = {
     ],
     "egress": _trivy([35]),
     "private": [
-        *_ids("CKV_GCP_", [18, 20, 25, 64, 86, 87, 89, 94, 103, 124]),
+        *_ids("CKV_GCP_", [20, 25, 64, 86, 87, 89, 94, 103, 124]),
         *_ids("CKV2_GCP_", [28, 32, 33, 34, 36]),
         *_trivy([53, 59, 61]),
     ],
     "cmek": [
-        *_ids("CKV_GCP_", [37, 38, 80, 81, 83, 84, 85, 90, 91, 92, 93, 96]),
+        *_ids("CKV_GCP_", [37, 38, 80, 83, 84, 85, 90, 91, 92, 93, 96]),
         *_ids("CKV2_GCP_", [21, 22, 23, 24, 25, 26, 27, 35]),
-        *_trivy([33, 34, 66]),
+        *_trivy([33, 34]),
     ],
-    "key-rotation": ["CKV_GCP_43", *_trivy([65])],
     "key-protect": ["CKV_GCP_82", *_trivy([37])],
     "audit-log": [
         *_ids("CKV_GCP_", [1, 51, 52, 53, 54, 55, 56, 62, 104, 108, 109, 110, 111, 137]),
@@ -163,8 +166,8 @@ _FAMILY_CHECKS: dict[str, list[str]] = {
     "authn": ["CKV_GCP_13", "CKV_GCP_95", "CKV2_GCP_7", *_trivy([64])],
     "legacy-authz": ["CKV_GCP_7", *_trivy([62])],
     "integrity": [
-        *_ids("CKV_GCP_", [68, 71, 72, 126, 127, 146, 147, 148]),
-        *_trivy([41, 45, 55]),
+        *_ids("CKV_GCP_", [68, 72, 126, 127, 146, 147, 148]),
+        *_trivy([41, 45]),
     ],
     "patching": ["CKV_GCP_10", "CKV_GCP_70", "CKV_GCP_79", "CKV_GCP_150", *_trivy([58])],
     "least-functionality": [

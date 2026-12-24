@@ -60,6 +60,10 @@ RULE_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
     "GCP-VM": {"google_compute_instance": ("name",)},
     "GCP-SQL": {"google_sql_database_instance": ("name",)},
     "GCP-BQ-001": _DATASET,
+    "GCP-BQ-002": {"google_bigquery_dataset": ("dataset_id",)},
+    "GCP-GCS-003": {"google_storage_bucket": ("name",)},
+    "GCP-GKE": {"google_container_cluster": ("name",)},
+    "GCP-KMS-001": {"google_kms_crypto_key": ("name",)},
 }
 
 

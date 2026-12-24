@@ -11,7 +11,7 @@ from cra.api.app import create_app
 from cra.config import Settings
 from cra.llm.base import LLMUnavailable
 
-DEMO_FINDINGS = 22  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
+DEMO_FINDINGS = 30  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
 DEMO = Path("samples/gcp_snapshot_demo.json").read_text()
 
 
@@ -283,7 +283,7 @@ def test_stats_give_the_intro_live_numbers(tmp_path):
     c = TestClient(create_app(settings=s, store=store, agent_factory=lambda: FakeAgent()))
     body = c.get("/api/stats").json()
     assert body["chunks"] == 3216 and body["sources"]["pci-dss-v4"] == 764
-    assert body["rules"] == 22 and body["crosswalk_controls"] == 2
+    assert body["rules"] == 30 and body["crosswalk_controls"] == 2
     assert body["eval"]["recall_at_5"] > 0
 
 

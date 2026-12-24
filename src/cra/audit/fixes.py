@@ -441,8 +441,136 @@ def _key_inventory_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
     )
 
 
+_KEY = "google_kms_crypto_key.data.id # a key in the same location as the data"
+
+
+def _cmek_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    label = _ident(finding.resource)
+    key_note = [
+        "# The service agent of the product needs roles/cloudkms.cryptoKeyEncrypterDecrypter",
+        "# on the key. Changing the key of an existing Cloud SQL instance recreates it.",
+    ]
+    match finding.rule_id:
+        case "GCP-GCS-003":
+            body = _block(
+                f'resource "google_storage_bucket" "{label}"',
+                [("name", _q(finding.resource)), ("location", "var.location")],
+                {"encryption": [("default_kms_key_name", _KEY)]},
+            )
+            what = "the bucket's new objects"
+        case "GCP-SQL-005":
+            body = _block(
+                f'resource "google_sql_database_instance" "{label}"',
+                [
+                    ("name", _q(finding.resource)),
+                    ("database_version", "var.database_version"),
+                    ("encryption_key_name", _KEY),
+                ],
+            )
+            what = "the instance's disk and backups"
+        case _:
+            body = _block(
+                f'resource "google_bigquery_dataset" "{label}"',
+                [("dataset_id", _q(finding.resource)), ("location", "var.location")],
+                {"default_encryption_configuration": [("kms_key_name", _KEY)]},
+            )
+            what = "new tables in the dataset"
+    lines = [
+        "# Only the changed settings are shown; keep the resource's other arguments.",
+        *key_note,
+        *body,
+    ]
+    return _simple(finding, lines, f"Encrypt {what} with a Cloud KMS key you control.")
+
+
+def _kms_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    key = next((k for k in snapshot.kms_keys if k.name == finding.resource), None)
+    ring = (
+        f"google_kms_key_ring.{_ident(key.key_ring)}.id"
+        if key and key.key_ring
+        else "var.key_ring_id"
+    )
+    lines = _block(
+        f'resource "google_kms_crypto_key" "{_ident(finding.resource)}"',
+        [
+            ("name", _q(finding.resource)),
+            ("key_ring", ring),
+            ("rotation_period", '"7776000s" # 90 days'),
+        ],
+    )
+    return _simple(
+        finding,
+        lines,
+        "Rotate the key automatically at least every 90 days; older key versions keep "
+        "decrypting existing data.",
+    )
+
+
+_GKE_TEXT = {
+    "GCP-GKE-001": "Turn on Workload Identity so pods use their own Kubernetes service accounts, "
+    "mapped to IAM, instead of the node's service account.",
+    "GCP-GKE-002": "Turn on Shielded GKE nodes (verified node identity and boot integrity).",
+    "GCP-GKE-003": "Allow the control plane only from your own networks, or use a private "
+    "endpoint reached through a bastion, Connect Gateway or a VPN.",
+    "GCP-GKE-004": "Enforce Kubernetes NetworkPolicy. New clusters can use GKE Dataplane V2 "
+    '(datapath_provider = "ADVANCED_DATAPATH") instead, which enforces it natively.',
+}
+
+
+def _gke_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    pairs = [("name", _q(finding.resource)), ("location", "var.location")]
+    nested: dict[str, list[tuple[str, str]]] = {}
+    match finding.rule_id:
+        case "GCP-GKE-001":
+            nested["workload_identity_config"] = [
+                ("workload_pool", '"${var.project_id}.svc.id.goog"')
+            ]
+        case "GCP-GKE-002":
+            pairs.append(("enable_shielded_nodes", "true"))
+        case "GCP-GKE-003":
+            pass  # a nested block inside a nested block: written out below
+        case "GCP-GKE-004":
+            nested["network_policy"] = [("enabled", "true"), ("provider", '"CALICO"')]
+    body = _block(
+        f'resource "google_container_cluster" "{_ident(finding.resource)}"', pairs, nested
+    )
+    if finding.rule_id == "GCP-GKE-004":
+        body[-1:] = [
+            "",
+            "  addons_config {",
+            "    network_policy_config {",
+            "      disabled = false",
+            "    }",
+            "  }",
+            "}",
+        ]
+    if finding.rule_id == "GCP-GKE-003":
+        body[-1:] = [
+            "",
+            "  master_authorized_networks_config {",
+            "    cidr_blocks {",
+            *_attrs([("cidr_block", "var.admin_cidr"), ("display_name", '"admin"')], indent=6),
+            "    }",
+            "  }",
+            "}",
+        ]
+    lines = ["# Only the changed settings are shown; keep the cluster's other arguments.", *body]
+    if finding.rule_id == "GCP-GKE-001":
+        lines += [
+            "",
+            "# And in each node pool's node_config:",
+            '#   workload_metadata_config { mode = "GKE_METADATA" }',
+        ]
+    return _simple(finding, lines, _GKE_TEXT[finding.rule_id])
+
+
 _FIXERS = {
     "GCP-GCS-002": _bucket_uniform_fix,
+    "GCP-GCS-003": _cmek_fix,
+    "GCP-SQL-005": _cmek_fix,
+    "GCP-BQ-002": _cmek_fix,
+    "GCP-KMS-001": _kms_fix,
+    **{f"GCP-GKE-00{i}": _gke_fix for i in range(1, 5)},
     "GCP-IAM-003": _iam_remove_fix,
     "GCP-IAM-004": _iam_remove_fix,
     "GCP-IAM-005": _key_inventory_fix,

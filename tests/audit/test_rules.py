@@ -7,7 +7,7 @@ import pytest
 from cra.audit.rules import RULES, audit
 from cra.audit.snapshot import SnapshotError, load_snapshot
 
-DEMO_FINDINGS = 22  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
+DEMO_FINDINGS = 30  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
 DEMO = Path("samples/gcp_snapshot_demo.json")
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 

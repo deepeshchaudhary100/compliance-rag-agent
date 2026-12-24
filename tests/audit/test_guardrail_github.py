@@ -150,7 +150,7 @@ def test_upload_sarif_sends_gzipped_base64():
     assert (method, path) == ("POST", "/repos/o/r/code-scanning/sarifs")
     assert body["ref"] == "refs/pull/7/merge" and body["commit_sha"] == "abc"
     sarif = json.loads(gzip.decompress(base64.b64decode(body["sarif"])))
-    assert len(sarif["runs"][0]["results"]) == 7
+    assert len(sarif["runs"][0]["results"]) == 8
 
 
 def test_publish_updates_the_existing_summary_instead_of_adding_one():

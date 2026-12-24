@@ -36,7 +36,10 @@ def test_terraform_show_json_is_read_including_child_modules():
         ("GCP-SQL-001", "payments-db"),
         ("GCP-SQL-002", "payments-db"),
         ("GCP-SQL-003", "payments-db"),
+        ("GCP-SQL-005", "payments-db"),
         ("GCP-BQ-001", "exports"),
+        ("GCP-BQ-002", "exports"),
+        ("GCP-GCS-003", "demo-tf-reports"),
     }
 
 
@@ -56,7 +59,10 @@ def test_cloud_asset_export_ndjson_merges_resource_and_iam_policy():
         ("GCP-IAM-005", "batch@demo-assets.iam.gserviceaccount.com"),
         ("GCP-VM-004", "router"),
         ("GCP-SQL-004", "reports"),
+        ("GCP-SQL-005", "reports"),
         ("GCP-BQ-001", "open"),
+        ("GCP-BQ-002", "open"),
+        ("GCP-GCS-003", "demo-assets-logs"),
     }
 
 

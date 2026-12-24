@@ -19,7 +19,7 @@ from cra.llm.fakes import FakeLLM
 from cra.llm.gemini import is_retryable
 from cra.retrieval.hybrid import HybridRetriever
 
-DEMO_FINDINGS = 22  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
+DEMO_FINDINGS = 30  # samples/gcp_snapshot_demo.json triggers every rule, some more than once
 DEMO = load_snapshot(Path("samples/gcp_snapshot_demo.json"))
 SC7 = "nist-800-53r5:SC-7:0"
 AC17 = "nist-800-53r5:AC-17:0"

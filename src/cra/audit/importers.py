@@ -80,7 +80,25 @@ def _empty() -> dict:
         "instances": [],
         "sql_instances": [],
         "bigquery_datasets": [],
+        "gke_clusters": [],
+        "kms_keys": [],
     }
+
+
+def _days(duration: Any) -> float | None:
+    """A protobuf Duration as Terraform and Cloud Asset write it ("7776000s"), in days."""
+    if not isinstance(duration, str) or not duration.endswith("s"):
+        return None
+    try:
+        return float(duration[:-1]) / 86400
+    except ValueError:
+        return None
+
+
+def _key_ring(path: str) -> str:
+    """'projects/p/locations/l/keyRings/r[/cryptoKeys/k]' -> 'r'."""
+    parts = path.split("/")
+    return parts[parts.index("keyRings") + 1] if "keyRings" in parts[:-1] else ""
 
 
 def _merge_iam(bindings: list[dict], role: str, members: list[str]) -> None:
@@ -170,6 +188,7 @@ def _terraform_resource(kind, v, out, buckets, datasets, projects) -> None:  # n
             b = _bucket(buckets, v.get("name", ""))
             b["uniform_bucket_level_access"] = bool(v.get("uniform_bucket_level_access"))
             b["public_access_prevention"] = v.get("public_access_prevention") or "inherited"
+            b["cmek"] = bool(_first(v.get("encryption"), "encryption").get("default_kms_key_name"))
         case "google_storage_bucket_iam_binding":
             b = _bucket(buckets, v.get("bucket", ""))
             _merge_iam(b["iam_bindings"], v.get("role", ""), _list(v.get("members"), "members"))
@@ -244,15 +263,60 @@ def _terraform_resource(kind, v, out, buckets, datasets, projects) -> None:  # n
                     "require_ssl": bool(ip.get("require_ssl"))
                     or ip.get("ssl_mode") in SECURE_SSL_MODES,
                     "backups_enabled": bool(backup.get("enabled")),
+                    "cmek": bool(v.get("encryption_key_name")),
                 }
             )
         case "google_bigquery_dataset":
             ds = _dataset(datasets, v.get("dataset_id", ""))
+            enc = _first(
+                v.get("default_encryption_configuration"), "default_encryption_configuration"
+            )
+            ds["cmek"] = bool(enc.get("kms_key_name"))
             for entry in _list(v.get("access"), "access"):
                 entry = _dict(entry, "access")
                 for key in ("special_group", "iam_member"):
                     if entry.get(key):
                         ds["members"].append(entry[key])
+        case "google_container_cluster":
+            private = _first(v.get("private_cluster_config"), "private_cluster_config")
+            man = _list(
+                v.get("master_authorized_networks_config"), "master_authorized_networks_config"
+            )
+            cidrs = None
+            if man:
+                blocks = _list(
+                    _dict(man[0], "master_authorized_networks_config").get("cidr_blocks"),
+                    "cidr_blocks",
+                )
+                cidrs = [_dict(b, "cidr_blocks").get("cidr_block", "") for b in blocks]
+            shielded = v.get("enable_shielded_nodes")
+            out["gke_clusters"].append(
+                {
+                    "name": v.get("name", ""),
+                    "autopilot": bool(v.get("enable_autopilot")),
+                    "workload_identity": bool(
+                        _first(v.get("workload_identity_config"), "workload_identity_config").get(
+                            "workload_pool"
+                        )
+                    ),
+                    "shielded_nodes": shielded is None or bool(shielded),  # provider default on
+                    "network_policy": bool(
+                        _first(v.get("network_policy"), "network_policy").get("enabled")
+                    )
+                    or v.get("datapath_provider") == "ADVANCED_DATAPATH",
+                    "public_endpoint": not private.get("enable_private_endpoint"),
+                    "authorized_networks": cidrs,
+                }
+            )
+        case "google_kms_crypto_key":
+            out["kms_keys"].append(
+                {
+                    "name": v.get("name", ""),
+                    "key_ring": _key_ring(v.get("key_ring") or "") or (v.get("key_ring") or ""),
+                    "purpose": v.get("purpose") or "ENCRYPT_DECRYPT",
+                    "rotation_days": _days(v.get("rotation_period")),
+                }
+            )
         case "google_bigquery_dataset_iam_member":
             _dataset(datasets, v.get("dataset_id", ""))["members"].append(v.get("member", ""))
         case "google_bigquery_dataset_iam_binding":
@@ -336,6 +400,7 @@ def _asset(name, kind, d, bindings, out, projects) -> None:  # noqa: C901
                     "public_access_prevention": (
                         iam.get("publicAccessPrevention") or "inherited"
                     ).lower(),
+                    "cmek": bool(_dict(d.get("encryption"), "encryption").get("defaultKmsKeyName")),
                 }
             )
         case "iam.googleapis.com/ServiceAccountKey":
@@ -410,6 +475,50 @@ def _asset(name, kind, d, bindings, out, projects) -> None:  # noqa: C901
                     "require_ssl": bool(ip.get("requireSsl"))
                     or ip.get("sslMode") in SECURE_SSL_MODES,
                     "backups_enabled": bool(backup.get("enabled")),
+                    "cmek": bool(
+                        _dict(
+                            d.get("diskEncryptionConfiguration"), "diskEncryptionConfiguration"
+                        ).get("kmsKeyName")
+                    ),
+                }
+            )
+        case "container.googleapis.com/Cluster":
+            # Asset data is protobuf JSON: a false boolean is left out, so a block that is
+            # present without "enabled" means off; a block that is absent is unknown (safe).
+            private = _dict(d.get("privateClusterConfig"), "privateClusterConfig")
+            man = _dict(d.get("masterAuthorizedNetworksConfig"), "masterAuthorizedNetworksConfig")
+            network = _dict(d.get("networkConfig"), "networkConfig")
+            policy_known = "networkPolicy" in d or "networkConfig" in d
+            out["gke_clusters"].append(
+                {
+                    "name": d.get("name", short),
+                    "autopilot": bool(_dict(d.get("autopilot"), "autopilot").get("enabled")),
+                    "workload_identity": bool(
+                        _dict(d.get("workloadIdentityConfig"), "workloadIdentityConfig").get(
+                            "workloadPool"
+                        )
+                    ),
+                    "shielded_nodes": "shieldedNodes" not in d
+                    or bool(_dict(d.get("shieldedNodes"), "shieldedNodes").get("enabled")),
+                    "network_policy": not policy_known
+                    or bool(_dict(d.get("networkPolicy"), "networkPolicy").get("enabled"))
+                    or network.get("datapathProvider") == "ADVANCED_DATAPATH",
+                    "public_endpoint": not private.get("enablePrivateEndpoint"),
+                    "authorized_networks": [
+                        _dict(b, "cidrBlocks").get("cidrBlock", "")
+                        for b in _list(man.get("cidrBlocks"), "cidrBlocks")
+                    ]
+                    if man.get("enabled")
+                    else None,
+                }
+            )
+        case "cloudkms.googleapis.com/CryptoKey":
+            out["kms_keys"].append(
+                {
+                    "name": short,
+                    "key_ring": _key_ring(name),
+                    "purpose": d.get("purpose") or "ENCRYPT_DECRYPT",
+                    "rotation_days": _days(d.get("rotationPeriod")),
                 }
             )
         case "bigquery.googleapis.com/Dataset":
@@ -420,6 +529,11 @@ def _asset(name, kind, d, bindings, out, projects) -> None:  # noqa: C901
                 members += [entry[k] for k in ("specialGroup", "iamMember") if entry.get(k)]
             for b in _bindings(bindings):
                 members += b["members"]
+            enc = _dict(d.get("defaultEncryptionConfiguration"), "defaultEncryptionConfiguration")
             out["bigquery_datasets"].append(
-                {"name": ref.get("datasetId", short), "members": members}
+                {
+                    "name": ref.get("datasetId", short),
+                    "members": members,
+                    "cmek": bool(enc.get("kmsKeyName")),
+                }
             )

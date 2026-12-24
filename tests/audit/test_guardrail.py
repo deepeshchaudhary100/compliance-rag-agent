@@ -37,6 +37,7 @@ def test_real_plan_findings_point_at_address_file_and_line():
         ("GCP-FW-002", "allow-ssh-vendor"),
         ("GCP-GCS-001", "demo-guardrail-reports"),
         ("GCP-GCS-002", "demo-guardrail-reports"),
+        ("GCP-GCS-003", "demo-guardrail-reports"),
         ("GCP-IAM-001", "serviceAccount:ci@demo-guardrail.iam.gserviceaccount.com"),
         ("GCP-IAM-003", "serviceAccount:ci@demo-guardrail.iam.gserviceaccount.com"),
         ("GCP-VM-006", "app-1"),
@@ -101,6 +102,9 @@ def test_clean_plan_has_no_findings():
     for r in root["resources"]:
         if r["address"] == "google_storage_bucket.reports":
             r["values"]["uniform_bucket_level_access"] = True
+            r["values"]["encryption"] = [
+                {"default_kms_key_name": "projects/p/locations/eu/keyRings/r/cryptoKeys/k"}
+            ]
         if r["address"] == "google_compute_instance.app":
             r["values"]["network_interface"][0]["access_config"] = []
     report = check(json.dumps(plan), root_dir=FIX, now=NOW)
@@ -157,7 +161,7 @@ def test_markdown_and_text_reports():
     report = _report()
     md = to_markdown(report, "owner/repo", "abc123")
     assert md.startswith(MARKER)
-    assert "**7 findings**: 4 high, 2 medium, 1 low" in md
+    assert "**8 findings**: 4 high, 2 medium, 2 low" in md
     assert (
         "[tests/audit/fixtures/guardrail/main.tf#L108]"
         "(https://github.com/owner/repo/blob/abc123/tests/audit/fixtures/guardrail/main.tf#L108)"
@@ -191,8 +195,8 @@ def test_cli_exit_codes_and_outputs(tmp_path, capsys):
     )
     assert code == 1
     report = json.loads(out.read_text())
-    assert report["counts"] == {"high": 4, "medium": 2, "low": 1}
-    assert json.loads(capsys.readouterr().out)["rules"] == 22
+    assert report["counts"] == {"high": 4, "medium": 2, "low": 2}
+    assert json.loads(capsys.readouterr().out)["rules"] == 30
     assert cli.main(["check", str(PLAN), "--fail-on", "never"]) == 0
     bad = tmp_path / "bad.json"
     bad.write_text("{}")

@@ -18,9 +18,15 @@ def _ids(**data):
     }
 
 
+# The CIS GCP Foundation Benchmark has no recommendation for these; GKE has its own CIS
+# benchmark, which is not cited here.
+NO_CIS_GCP = {"GCP-GCS-003", "GCP-SQL-005", *(f"GCP-GKE-00{i}" for i in range(1, 5))}
+
+
 def test_every_rule_names_a_cis_recommendation():
     for rule_id, meta in RULES.items():
-        assert any(c.startswith("CIS GCP ") for c in meta.control_ids), rule_id
+        has_cis = any(c.startswith("CIS GCP ") for c in meta.control_ids)
+        assert has_cis != (rule_id in NO_CIS_GCP), rule_id
 
 
 def test_service_account_with_admin_role():
