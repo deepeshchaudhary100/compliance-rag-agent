@@ -15,6 +15,9 @@
 #                             (stop the app first: docker compose stop app)
 #   cra-ops notify-failure <unit>  email the owner (cra-alerts topic) that a cra-* unit
 #                             failed; run by cra-failure@.service (OnFailure=)
+#   cra-ops snapshot          write data/ops/health.json (jobs, disk, memory, container,
+#                             TLS, backups, recent errors) for /admin/usage; also part of
+#                             every `health` run
 #
 # Configuration: COMPARTMENT_ID from /opt/cra/vault.env (written by vault-setup.sh);
 # optional BACKUP_BUCKET (default cra-backups) and OCI_REGION (default ap-hyderabad-1).
@@ -31,6 +34,7 @@ CURL=${CURL:-curl}
 DOCKER=${DOCKER:-docker}
 REPO_RAW=${REPO_RAW:-https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-agent/main}
 STATE=${STATE:-/var/lib/cra-ops}
+SNAPSHOT=${SNAPSHOT:-/usr/local/bin/cra-health-snapshot}
 CERT_NAME=${CERT_NAME:-cra-tls}
 DBS="app.db docs.db ops.db"
 # Small files that cost quota or the owner's time to make again: approved publishers
@@ -46,8 +50,8 @@ trap cleanup EXIT
 log() { echo "cra-ops: $*" >&2; }
 oci_() { "$OCI" --auth instance_principal "$@"; }
 
-# `update` (pull the image, roll back a broken one) needs no OCI configuration.
-if [[ ! -f $CONF && ${1:-} != update ]]; then
+# `update` (pull the image, roll back a broken one) and `snapshot` need no OCI configuration.
+if [[ ! -f $CONF && ${1:-} != update && ${1:-} != snapshot ]]; then
   log "no $CONF: OCI not configured, nothing to do"
   exit 0
 fi
@@ -61,8 +65,17 @@ REGION=${OCI_REGION:-ap-hyderabad-1}
 
 namespace() { oci_ os ns get --query data --raw-output | tr -d '"'; }
 
+# The page's view of the VM. Never fails the caller: the health metric matters more.
+snapshot() {
+  [[ -x $SNAPSHOT ]] || { log "no $SNAPSHOT yet (next sync-config installs it)"; return 0; }
+  APP_DIR=$APP_DIR STATE=$STATE DOCKER=$DOCKER timeout 120 "$SNAPSHOT" ||
+    log "health snapshot failed"
+  return 0
+}
+
 health() {
   local domain="" url value=0
+  snapshot
   if [[ -f $APP_DIR/.env ]]; then
     domain=$(sed -n 's/^DOMAIN=//p' "$APP_DIR/.env" | tail -1 | tr -d '"'"'"' ')
   fi
@@ -162,6 +175,10 @@ PY
   oci_ os object put --namespace "$(namespace)" --bucket-name "$BUCKET" \
     --name "$name" --file "$archive" --no-overwrite > /dev/null
   log "uploaded $name ($(du -h "$archive" | cut -f1))"
+  # For /admin/usage (the health snapshot): when the last good backup ran, and its size.
+  mkdir -p "$STATE"
+  printf '{"at": "%s", "name": "%s", "size_bytes": %s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "$name" "$(stat -c %s "$archive")" > "$STATE/last-backup.json"
 }
 
 list_backups() {
@@ -266,6 +283,7 @@ deploy/ops.sh:/usr/local/bin/cra-ops deploy/vault-secrets.sh:/usr/local/bin/cra-
 deploy/run-eval.sh:$APP_DIR/run-eval.sh \
 deploy/systemd/cra-update.service:/etc/systemd/system/cra-update.service \
 deploy/systemd/cra-update.timer:/etc/systemd/system/cra-update.timer \
+deploy/health-snapshot.py:/usr/local/bin/cra-health-snapshot \
 deploy/systemd/cra-health.service:/etc/systemd/system/cra-health.service \
 deploy/systemd/cra-health.timer:/etc/systemd/system/cra-health.timer \
 deploy/systemd/cra-backup.service:/etc/systemd/system/cra-backup.service \
@@ -439,6 +457,9 @@ update() {
   done
   log "new image $new not healthy ($status): rolling back to $prev"
   echo "$new" >> "$STATE/bad-images"
+  printf '{"at": "%s", "bad_image": "%s", "back_to": "%s", "health": "%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${new:0:19}" "${prev:0:19}" "${status:-none}" \
+    > "$STATE/last-rollback.json"
   [[ -n $digest ]] && echo "$digest" >> "$STATE/bad-digests"
   if [[ -n $prev ]]; then
     "$DOCKER" tag "$prev" "$img"
@@ -450,6 +471,7 @@ update() {
 case ${1:-} in
   update) update ;;
   health) health ;;
+  snapshot) snapshot ;;
   notify-failure) notify_failure "${2:-}" ;;
   backup) backup ;;
   list-backups) list_backups ;;
@@ -457,5 +479,5 @@ case ${1:-} in
   sync-cert) sync_cert ;;
   sync-config) sync_config ;;
   reload-caddy) reload_caddy ;;
-  *) echo "usage: cra-ops update|health|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy|notify-failure <unit>" >&2; exit 2 ;;
+  *) echo "usage: cra-ops update|health|snapshot|backup|list-backups|restore <object>|sync-cert|sync-config|reload-caddy|notify-failure <unit>" >&2; exit 2 ;;
 esac
