@@ -109,7 +109,7 @@ jobs:
         if: steps.changes.outputs.image == 'true'
       - name: Build for scanning (amd64)
         if: steps.changes.outputs.image == 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -131,7 +131,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push amd64 (the image the VM runs; layers come from the cache)
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -159,7 +159,7 @@ jobs:
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
       - name: Push arm64
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
