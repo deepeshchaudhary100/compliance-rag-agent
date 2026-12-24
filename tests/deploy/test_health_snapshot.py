@@ -19,19 +19,24 @@ FAKE_SYSTEMCTL = r"""#!/usr/bin/env bash
 unit=$2
 case $unit in
   cra-a1-retry.*|cra-boot.timer) echo LoadState=not-found ;;
+  cra-update.timer) printf 'LoadState=loaded\nNextElapseUSecRealtime=\nNextElapseUSecMonotonic=2h 30s\n' ;;
   *.timer) printf 'LoadState=loaded\nLastTriggerUSec=Wed 2026-12-23 23:00:00 UTC\nNextElapseUSecRealtime=Thu 2026-12-24 00:00:00 UTC\n' ;;
-  cra-backup.service) printf 'LoadState=loaded\nActiveState=failed\nResult=exit-code\nExecMainStatus=1\nExecMainExitTimestamp=Wed 2026-12-23 21:00:05 UTC\n' ;;
+  cra-backup.service) printf 'LoadState=loaded\nActiveState=failed\nResult=exit-code\nExecMainStatus=1\nExecMainExitTimestamp=Wed 2026-12-23 21:00:05 UTC\nInvocationID=abc123\n' ;;
   *) printf 'LoadState=loaded\nActiveState=inactive\nResult=success\nExecMainStatus=0\nExecMainExitTimestamp=Wed 2026-12-23 23:54:26 UTC\n' ;;
 esac
 """
 
 FAKE_JOURNALCTL = r"""#!/usr/bin/env bash
+if [[ $1 == _SYSTEMD_INVOCATION_ID=abc123 ]]; then
+  printf 'cra-ops: uploading\nServiceError: NotAuthorized\n'; exit 0
+fi
 echo "$*" >> "$FAKE/.journal-calls"
 cat <<'EOF'
 {"MESSAGE": "cra-ops: health_up=1", "PRIORITY": "6", "_SYSTEMD_UNIT": "cra-health.service", "__REALTIME_TIMESTAMP": "1766534400000000"}
 {"MESSAGE": "cra-backup.service: Failed with result 'exit-code'.", "PRIORITY": "4", "UNIT": "cra-backup.service", "__REALTIME_TIMESTAMP": "1766523605000000"}
 {"MESSAGE": "[fail] rbi-master-direction: HTTP 403", "PRIORITY": "6", "_SYSTEMD_UNIT": "cra-discover.service", "__REALTIME_TIMESTAMP": "1766520000000000"}
 {"MESSAGE": "[fail] rbi-master-direction: HTTP 404", "PRIORITY": "6", "_SYSTEMD_UNIT": "cra-discover.service", "__REALTIME_TIMESTAMP": "1766521000000000"}
+{"MESSAGE": "cra-failure@cra-backup.service.service: Deactivated successfully.", "PRIORITY": "6", "UNIT": "cra-failure@cra-backup.service.service", "__REALTIME_TIMESTAMP": "1766523606000000"}
 EOF
 """
 
@@ -99,6 +104,9 @@ def test_snapshot_reports_jobs_resources_container_and_state(env):
     assert jobs["cra-eval"]["next_run"] == "2026-12-24T00:00:00+00:00"
     assert jobs["cra-backup"]["result"] == "exit-code" and jobs["cra-backup"]["exit_status"] == "1"
     assert jobs["cra-boot"]["next_run"] is None
+    assert jobs["cra-update"]["next_run"]  # interval timer: time since boot -> wall clock
+    assert jobs["cra-backup"]["last_lines"] == ["cra-ops: uploading", "ServiceError: NotAuthorized"]
+    assert "last_lines" not in jobs["cra-eval"]  # only failed runs carry their lines
     assert {d["mount"] for d in s["disk"]} == {"/", "data"}
     assert 0 <= s["disk"][0]["used_pct"] <= 100
     assert s["memory"]["ram_total_mb"] > 0
@@ -117,6 +125,7 @@ def test_errors_are_deduplicated_with_counts_and_skip_ordinary_lines(env):
     fetch = by[("cra-discover", "[fail] rbi-m")]
     assert fetch["count"] == 2 and "404" in fetch["message"]  # newest wording kept
     assert ("cra-backup", "cra-backup.s") in by
+    assert not any("Deactivated successfully" in e["message"] for e in errs["items"])
     app = [e for e in errs["items"] if e["source"] == "app"]
     assert {a["count"] for a in app} == {1} and len(app) == 2  # 503 + dense fallback
     assert not any("chat answered" in a["message"] or '" 200' in a["message"] for a in app)

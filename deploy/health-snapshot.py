@@ -65,6 +65,10 @@ NOTEWORTHY = re.compile(
     r"(?:413|429|5\d\d)\b",
     re.I,
 )
+# Lines that name a failure without being one (systemd's own bookkeeping).
+ROUTINE = re.compile(r"Deactivated successfully|Consumed .* CPU time|^Finished |^Started ", re.I)
+LAST_LINES = 15  # journal lines kept for a failed job: enough to see why, small enough
+_SPAN_UNITS = {"us": 1e-6, "ms": 1e-3, "s": 1, "min": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
 def now() -> datetime:
@@ -95,6 +99,23 @@ def systemd_time(value: str) -> str | None:
     return value
 
 
+def timespan_s(value: str) -> float | None:
+    """'1h 2min 3.5s' (a systemd timespan) -> seconds, else None."""
+    total, found = 0.0, False
+    for num, unit in re.findall(r"([\d.]+)\s*(us|ms|min|s|h|d|w)\b", value or ""):
+        total += float(num) * _SPAN_UNITS[unit]
+        found = True
+    return total if found else None
+
+
+def monotonic_to_iso(value: str) -> str | None:
+    """A monotonic timer's next elapse (time since boot) -> wall clock ISO."""
+    since_boot = timespan_s(value)
+    if not since_boot:
+        return None
+    return iso(time.time() + since_boot - time.monotonic())
+
+
 def show(unit: str, props: list[str]) -> dict[str, str]:
     args = [SYSTEMCTL, "show", unit, "--timestamp=utc"] + [f"-p{p}" for p in props]
     out = run(args)
@@ -107,7 +128,14 @@ def jobs() -> list[dict]:
         try:
             svc = show(
                 f"{name}.service",
-                ["LoadState", "ActiveState", "Result", "ExecMainStatus", "ExecMainExitTimestamp"],
+                [
+                    "LoadState",
+                    "ActiveState",
+                    "Result",
+                    "ExecMainStatus",
+                    "ExecMainExitTimestamp",
+                    "InvocationID",
+                ],
             )
         except Exception as e:  # noqa: BLE001
             rows.append({"unit": name, "error": str(e)[:200]})
@@ -124,15 +152,40 @@ def jobs() -> list[dict]:
         }
         try:
             timer = show(
-                f"{name}.timer", ["LoadState", "LastTriggerUSec", "NextElapseUSecRealtime"]
+                f"{name}.timer",
+                [
+                    "LoadState",
+                    "LastTriggerUSec",
+                    "NextElapseUSecRealtime",
+                    "NextElapseUSecMonotonic",
+                ],
             )
             if timer.get("LoadState") == "loaded":
-                row["next_run"] = systemd_time(timer.get("NextElapseUSecRealtime", ""))
+                # Calendar timers (OnCalendar=) have a wall-clock next run; interval timers
+                # (OnUnitActiveSec=, every 5 min) only a time since boot.
+                row["next_run"] = systemd_time(
+                    timer.get("NextElapseUSecRealtime", "")
+                ) or monotonic_to_iso(timer.get("NextElapseUSecMonotonic", ""))
                 row["last_run"] = row["last_run"] or systemd_time(timer.get("LastTriggerUSec", ""))
         except Exception:  # noqa: BLE001 - a path unit or no timer: no next run
             pass
+        if row["result"] not in (None, "success") and svc.get("InvocationID"):
+            row["last_lines"] = last_lines(name, svc["InvocationID"])
         rows.append(row)
     return rows
+
+
+def last_lines(name: str, invocation: str) -> list[str]:
+    """The failed run's own last journal lines, so the page shows why without SSH."""
+    try:
+        out = run(
+            [JOURNALCTL, f"_SYSTEMD_INVOCATION_ID={invocation}", "-o", "cat", "--no-pager"]
+            + ["-n", str(LAST_LINES)],
+            timeout=20,
+        )
+    except Exception as e:  # noqa: BLE001
+        return [f"(journal: {str(e)[:150]})"]
+    return [line[:300] for line in out.splitlines() if line.strip()][-LAST_LINES:]
 
 
 def disks() -> list[dict]:
@@ -347,6 +400,8 @@ def errors(previous: dict | None) -> dict:
             if not isinstance(msg, str):
                 continue
             prio = int(rec.get("PRIORITY", 6))
+            if ROUTINE.search(msg):
+                continue
             if prio <= 4 or NOTEWORTHY.search(msg):
                 unit = rec.get("_SYSTEMD_UNIT") or rec.get("UNIT") or "systemd"
                 seen = iso(int(rec.get("__REALTIME_TIMESTAMP", 0)) / 1e6) or None
