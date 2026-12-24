@@ -12,6 +12,9 @@ is the only heavy part and is refreshed at most every ERRORS_EVERY_MIN minutes.
 
 Every part is best effort: a command that is missing or fails leaves that part with an
 "error" note, never the whole file missing.
+
+Runs on the host's own python3, which can be as old as 3.9 (Oracle Linux 9): no
+datetime.UTC, match statements or other 3.10+ features.
 """
 
 from __future__ import annotations
@@ -25,9 +28,10 @@ import ssl
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+_UTC = timezone.utc  # not datetime.UTC: that is Python 3.11+ (ruff UP017 would suggest it)
 APP_DIR = Path(os.environ.get("APP_DIR", "/opt/cra"))
 DATA = APP_DIR / "data"
 STATE = Path(os.environ.get("STATE", "/var/lib/cra-ops"))
@@ -64,11 +68,11 @@ NOTEWORTHY = re.compile(
 
 
 def now() -> datetime:
-    return datetime.now(UTC)
+    return datetime.now(_UTC)
 
 
 def iso(ts: float | None) -> str | None:
-    return None if ts is None else datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds")
+    return None if ts is None else datetime.fromtimestamp(ts, _UTC).isoformat(timespec="seconds")
 
 
 def run(cmd: list[str], timeout: int = 20) -> str:
@@ -85,7 +89,7 @@ def systemd_time(value: str) -> str | None:
         return None
     for fmt in ("%a %Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %Z"):
         try:
-            return datetime.strptime(value, fmt).replace(tzinfo=UTC).isoformat(timespec="seconds")
+            return datetime.strptime(value, fmt).replace(tzinfo=_UTC).isoformat(timespec="seconds")
         except ValueError:
             continue
     return value
