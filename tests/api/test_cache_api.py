@@ -582,3 +582,72 @@ def test_usage_page_has_no_inline_styles(env):
     page = admin.get("/admin/usage")
     assert page.status_code == 200 and "class='inline-form'" in page.text
     assert not _INLINE_STYLE.search(page.text)
+
+
+def test_usage_page_shows_the_vms_infra_snapshot(env, tmp_path):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    c, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "System and infra health" in page and "No snapshot from the VM yet" in page
+    now = datetime.now(UTC)
+    snap = {
+        "generated_at": now.isoformat(),
+        "host": "cra-vm",
+        "jobs": [
+            {"unit": "cra-eval", "result": "success", "last_run": "2026-12-23T23:54:26+00:00"},
+            {"unit": "cra-backup", "result": "exit-code", "exit_status": "1"},
+        ],
+        "disk": [{"mount": "/", "used_pct": 91.0, "size_gb": 45.0, "free_gb": 4.0}],
+        "memory": {
+            "ram_total_mb": 954,
+            "ram_used_pct": 71.2,
+            "swap_total_mb": 4095,
+            "swap_used_pct": 12.0,
+            "load_1m": 0.4,
+        },
+        "container": {
+            "name": "cra-app-1",
+            "status": "running",
+            "health": "healthy",
+            "digest": "sha256:abc",
+            "bad_images": 2,
+            "last_rollback": {
+                "at": "2026-12-20T10:00:00Z",
+                "bad_image": "sha256:bad",
+                "back_to": "sha256:good",
+                "health": "unhealthy",
+            },
+        },
+        "tls": {"domain": "rag.vexibit.com", "days_left": 61, "not_after": now.isoformat()},
+        "a1_retry": {"attempts": 412, "last": "Out of host capacity", "done": None},
+        "backup": {"at": (now - timedelta(hours=3)).isoformat(), "size_bytes": 3 * 2**20},
+        "errors": {
+            "since_hours": 24,
+            "total": 3,
+            "refreshed_at": now.isoformat(),
+            "items": [
+                {
+                    "source": "app",
+                    "count": 3,
+                    "last_seen": now.isoformat(),
+                    "message": "<script>dense_search_unavailable</script>",
+                }
+            ],
+        },
+    }
+    (tmp_path / "ops").mkdir()
+    (tmp_path / "ops" / "health.json").write_text(json.dumps(snap))
+    page = admin.get("/admin/usage").text
+    assert "2 need attention" in page
+    assert "cra-backup failed" in page and "disk / 91.0% full" in page
+    assert "FAILED (exit-code, exit 1)" in page and "2026-12-23 23:54 UTC" in page
+    assert "61 days left" in page and "412 attempts" in page and "3.0 MB" in page
+    assert "Images refused as unhealthy" in page and "sha256:good" in page
+    assert "&lt;script&gt;dense_search_unavailable" in page and "<script>" not in page
+    assert "class='table-scroll'" in page and not _INLINE_STYLE.search(page)
+    snap["generated_at"] = (now - timedelta(hours=2)).isoformat()
+    (tmp_path / "ops" / "health.json").write_text(json.dumps(snap))
+    assert "snapshot is stale" in admin.get("/admin/usage").text

@@ -111,6 +111,9 @@ if out=$(oci compute instance launch "${NO_RETRY[@]}" \
 fi
 reason=$(grep -oE 'Out of host capacity|LimitExceeded|NotAuthorized[A-Za-z]*|"message": "[^"]*"' <<<"$out" | head -1)
 echo "not yet: ${reason:-$(tail -c 300 <<<"$out")}"
+# The latest answer, for /admin/usage (the health snapshot reads it).
+printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${reason:-$(tail -c 200 <<<"$out" | tr '\n' ' ')}" \
+  >"$STATE_DIR/last" || true
 if grep -q 'NotAuthorized' <<<"$out"; then
   echo "the dynamic group or policy is missing; fix it and the next run retries" >&2
   exit 1
