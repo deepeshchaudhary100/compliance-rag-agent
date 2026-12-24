@@ -598,7 +598,12 @@ def test_usage_page_shows_the_vms_infra_snapshot(env, tmp_path):
         "host": "cra-vm",
         "jobs": [
             {"unit": "cra-eval", "result": "success", "last_run": "2026-12-23T23:54:26+00:00"},
-            {"unit": "cra-backup", "result": "exit-code", "exit_status": "1"},
+            {
+                "unit": "cra-backup",
+                "result": "exit-code",
+                "exit_status": "1",
+                "last_lines": ["ServiceError: <NotAuthorized>"],
+            },
         ],
         "disk": [{"mount": "/", "used_pct": 91.0, "size_gb": 45.0, "free_gb": 4.0}],
         "memory": {
@@ -644,6 +649,7 @@ def test_usage_page_shows_the_vms_infra_snapshot(env, tmp_path):
     assert "2 need attention" in page
     assert "cra-backup failed" in page and "disk / 91.0% full" in page
     assert "FAILED (exit-code, exit 1)" in page and "2026-12-23 23:54 UTC" in page
+    assert "Last lines of the failed run" in page and "&lt;NotAuthorized&gt;" in page
     assert "61 days left" in page and "412 attempts" in page and "3.0 MB" in page
     assert "Images refused as unhealthy" in page and "sha256:good" in page
     assert "&lt;script&gt;dense_search_unavailable" in page and "<script>" not in page

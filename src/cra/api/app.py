@@ -1539,6 +1539,12 @@ def create_app(
                 f"<tr><td>{esc(str(j.get('unit')))}</td><td>{pill(ok, label)}</td>"
                 f"<td>{when(j.get('last_run'))}</td><td>{when(j.get('next_run'))}</td></tr>"
             )
+            lines = [str(x) for x in j.get("last_lines") or []]
+            if lines:
+                rows.append(
+                    "<tr><td></td><td colspan='3'><details><summary>Last lines of the failed "
+                    f"run</summary><pre>{esc(chr(10).join(lines))}</pre></details></td></tr>"
+                )
         if rows:
             out.append(
                 "<h2>Jobs</h2>" + table(["Job", "Last result", "Last run", "Next run"], rows)
