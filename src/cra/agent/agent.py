@@ -10,6 +10,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel
 
 from cra.agent.highlight import claims_for, quote_with, supporting_sentence
+from cra.agent.links import source_link
 from cra.agent.tools import tool_schemas
 from cra.audit.fixes import FixProposal, propose_fix
 from cra.audit.rules import Finding, audit
@@ -82,6 +83,10 @@ class Citation(BaseModel):
     quote: str
     # The quote's sentence that supports the answer (the chat marks it), if one matches.
     highlight: str | None = None
+    # 1-based PDF page the chunk starts on, and a link to that page (or, for a web page,
+    # to the cited sentence); link is "" for the user's own documents, which have no URL.
+    page: int | None = None
+    link: str = ""
 
 
 class AgentAnswer(BaseModel):
@@ -369,6 +374,11 @@ def _citation(chunk: Chunk, cid: str, answer: str) -> Citation:
         url=chunk.url,
         quote=quote_with(chunk.text, best),
         highlight=best,
+        page=chunk.page,
+        # The crosswalk text is ours, not the page's, so it cannot be a text fragment.
+        link=source_link(
+            chunk.url, chunk.page, None if chunk.source_id == "nist-crosswalk" else best
+        ),
     )
 
 

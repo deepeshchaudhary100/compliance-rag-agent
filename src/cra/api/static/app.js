@@ -37,14 +37,24 @@ function inline(parent, text, refs) {
     if (t.startsWith("**")) parent.append(el("strong", {}, t.slice(2, -2)));
     else if (t.startsWith("`")) parent.append(el("code", { class: "inline" }, t.slice(1, -1)));
     else if (t.startsWith("[")) {
-      const n = refs.indexOf(t.slice(1, -1)) + 1;
+      const n = refs.findIndex((r) => r.id === t.slice(1, -1)) + 1;
       if (n > 0) {
-        const a = el("a", { class: "ref", href: "#", title: t.slice(1, -1) }, String(n));
-        a.addEventListener("click", (e) => {
+        // The link is the source itself (its page, or the cited sentence), so a copied
+        // answer, a new tab or a middle click opens the source; a plain click opens the
+        // citation drawer with the quote and the same link.
+        const href = refs[n - 1].link;
+        const attrs = { class: "ref", title: t.slice(1, -1) };
+        if (href) Object.assign(attrs, { href, target: "_blank", rel: "noopener noreferrer" });
+        else Object.assign(attrs, { role: "button", tabindex: "0" });
+        const a = el("a", attrs, String(n));
+        const open = (e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
           const row = a.closest(".answer")?.querySelector(`.cite-row[data-n="${n}"]`);
           if (row) row.click();
-        });
+        };
+        a.addEventListener("click", open);
+        if (!href) a.addEventListener("keydown", (e) => e.key === "Enter" && open(e));
         parent.append(a);
       }
     } else parent.append(el("em", {}, t.slice(1, -1)));
@@ -183,7 +193,7 @@ function answerNode(data) {
     node.append(el("div", { class: "badge-general" }, GENERAL_LABEL));
     text = text.slice(GENERAL_LABEL.length).trim();
   }
-  const refs = data.citations.map((c) => c.chunk_id);
+  const refs = data.citations.map((c) => ({ id: c.chunk_id, link: citationLink(c) }));
   node.append(renderMarkdown(text, refs));
 
   if (data.citations.length) {
@@ -258,13 +268,21 @@ function closeInspector() {
 
 $("#inspector-close").addEventListener("click", closeInspector);
 
+// Answers cached before citations carried a link fall back to the document URL.
+function citationLink(c) {
+  const url = c.link || c.url || "";
+  return /^https?:\/\//.test(url) ? url : "";
+}
+
 function citationNodes(c, crosswalk) {
   const meta = [sourceName(c.source_id), c.control_id].filter(Boolean).join(" · ");
   const cw = c.source_id.startsWith("nist-800-53") && crosswalk?.[c.control_id];
   const nodes = [el("div", { class: "meta-line" }, meta), quoteNode(c.quote, c.highlight)];
   if (c.highlight) nodes.push(el("div", { class: "meta-line" }, "Marked: the sentence that supports the answer."));
   if (cw) nodes.push(crosswalkNode(cw));
-  if (c.url) nodes.push(el("a", { href: c.url, target: "_blank", rel: "noopener" }, "Open source ↗"));
+  const link = citationLink(c);
+  const label = c.page ? `Open source at page ${c.page} ↗` : "Open source ↗";
+  if (link) nodes.push(el("a", { href: link, target: "_blank", rel: "noopener noreferrer" }, label));
   return nodes;
 }
 

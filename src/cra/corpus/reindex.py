@@ -13,7 +13,10 @@ def inputs_stamp(sources_yaml: Path, raw_dir: Path) -> dict:
         for p in sorted(Path(raw_dir).glob("*"))
         if p.is_file() and not p.name.startswith(".") and p.name != "reindex-requested"
     }
+    from cra.corpus.ingest import CHUNK_VERSION
+
     return {
+        "chunk_version": CHUNK_VERSION,
         "sources_yaml": hashlib.sha256(Path(sources_yaml).read_bytes()).hexdigest(),
         "raw_files": files,
     }
