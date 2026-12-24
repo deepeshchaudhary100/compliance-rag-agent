@@ -666,3 +666,23 @@ def test_usage_page_is_sized_for_phones(env):
     assert "<meta name='viewport' content='width=device-width, initial-scale=1'>" in page
     css = (Path(__file__).resolve().parents[2] / "src/cra/api/static/styles.css").read_text()
     assert "body.page table { display: block" in css.replace(".doc table, ", "")
+
+
+def test_backup_without_a_marker_falls_back_to_the_jobs_result(env, tmp_path):
+    import json
+    from datetime import UTC, datetime
+
+    _, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    (tmp_path / "ops").mkdir()
+    snap = {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "jobs": [
+            {"unit": "cra-backup", "result": "success", "last_run": "2026-12-23T21:47:00+00:00"}
+        ],
+        "backup": None,
+    }
+    (tmp_path / "ops" / "health.json").write_text(json.dumps(snap))
+    page = admin.get("/admin/usage").text
+    assert "none recorded yet" not in page
+    assert "2026-12-23 21:47 UTC" in page and "cra-backup OK" in page
