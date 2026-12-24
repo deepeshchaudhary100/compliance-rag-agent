@@ -1,28 +1,68 @@
 {
-  "run": "2026-12-14T09:11:41+00:00",
+  "run": "2026-12-23T23:54:26+00:00",
   "offline": false,
   "answers_model": "gemini-4-hydrogen, gemini-3.8-flash, gemini-3.6-flash, gemini-3-flash-preview, openai/gpt-oss-120b, qwen/qwen3.8-27b, gemini-3.5-flash-lite, gemini-3.1-flash-lite, openai/gpt-oss-20b, gemma-4-31b-it",
-  "judge": "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it",
+  "judge": "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-31b-it,groq:openai/gpt-oss-120b",
   "k": 5,
   "dense_fallbacks": 0,
   "metric_version": 2,
   "retrieval": {
     "hybrid_rerank": {
-      "recall_at_5": 0.8378,
-      "mrr": 0.6766,
-      "p50_ms": 1586.5,
-      "p95_ms": 5500.2
+      "recall_at_5": 0.8,
+      "mrr": 0.6415,
+      "p50_ms": 1579.3,
+      "p95_ms": 4597.3
     }
   },
   "answers": {
     "hybrid_rerank": {
-      "answered": 1.0,
-      "faithfulness": 0.9721,
-      "citation_accuracy": 0.7937,
+      "answered": 0.8375,
+      "faithfulness": 0.9128,
+      "citation_accuracy": 0.7204,
       "refuses_unanswerable": 1.0,
-      "p50_ms": 4114.6,
-      "p95_ms": 15483.8,
+      "p50_ms": 6068.2,
+      "p95_ms": 118034.4,
       "judge_skipped": 0
+    }
+  },
+  "answers_by_model": {
+    "hybrid_rerank": {
+      "gemini:gemini-3-flash-preview": {
+        "n": 6,
+        "answered": 1.0,
+        "faithfulness": 0.9815,
+        "citation_accuracy": 0.4222
+      },
+      "gemini:gemini-3.5-flash-lite": {
+        "n": 26,
+        "answered": 0.9615,
+        "faithfulness": 0.9218,
+        "citation_accuracy": 0.8233
+      },
+      "gemini:gemini-3.6-flash": {
+        "n": 6,
+        "answered": 1.0,
+        "faithfulness": 0.825,
+        "citation_accuracy": 0.4255
+      },
+      "gemini:gemini-4-hydrogen": {
+        "n": 2,
+        "answered": 1.0,
+        "faithfulness": 1.0,
+        "citation_accuracy": 0.3909
+      },
+      "openai_compat:openai/gpt-oss-120b": {
+        "n": 28,
+        "answered": 0.6429,
+        "faithfulness": 0.8614,
+        "citation_accuracy": 0.7352
+      },
+      "openai_compat:qwen/qwen3.8-27b": {
+        "n": 12,
+        "answered": 0.8333,
+        "faithfulness": 0.9766,
+        "citation_accuracy": 0.8583
+      }
     }
   },
   "audit": {
