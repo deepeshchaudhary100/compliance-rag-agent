@@ -1665,6 +1665,16 @@ def create_app(
                     + f" {esc(str(b.get('name') or ''))}, {size / 2**20:.1f} MB",
                 )
             )
+        elif bjob.get("result") == "success" and bjob.get("last_run"):
+            # Backups made before cra-ops recorded last-backup.json have no marker yet:
+            # the job's own result says the last run uploaded one.
+            facts.append(
+                (
+                    "Last good backup",
+                    pill(True, when(bjob.get("last_run")))
+                    + " (cra-backup OK; size shows after the next run)",
+                )
+            )
         else:
             facts.append(("Last good backup", "none recorded yet"))
         a1 = snap.get("a1_retry")
