@@ -326,3 +326,13 @@ html, body { overflow-x: clip; }
 .state-pill.warn { color: var(--medium); }
 .state-pill.bad { color: var(--high); }
 .table-scroll { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* --- admin pages on a phone (390px): tables scroll sideways inside the card instead of
+   clipping the Set limit / Revoke buttons or the Target / IP columns off the screen */
+body.page { max-width: 72rem; margin: 0 auto; padding: 1rem clamp(.75rem, 3vw, 1.5rem) 2rem; }
+@media (max-width: 640px) {
+  .doc { margin: .75rem; padding: 1rem; }
+  .doc table, body.page table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .doc th, body.page th { white-space: nowrap; }
+  .doc form.inline { flex-wrap: nowrap; }
+}
