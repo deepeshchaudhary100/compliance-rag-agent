@@ -68,7 +68,7 @@ html { scroll-behavior: smooth; }
 .hero-labels { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .hero-labels span {
   position: absolute; left: 0; top: 0; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--i-muted); white-space: nowrap; will-change: transform, opacity;
+  color: var(--i-muted); white-space: nowrap; will-change: transform, opacity; transition: opacity .25s;
   padding: .15rem .45rem; border: 1px solid var(--i-line); border-radius: 999px; background: rgba(15, 15, 17, .6);
 }
 .hero-labels span::before {
@@ -313,4 +313,23 @@ body.over-intro .top .account, body.over-intro .top .account * { color: #cacace;
 @media (max-width: 900px) {
   .hero-labels { display: none; } /* labels would sit on the buttons */
   .hero { min-height: auto; padding-bottom: 4rem; }
+}
+/* Short laptop screens (720p and below, about 640px of viewport): the headline also follows
+   the height, so the subtitle, both buttons and the stat cards fit above the fold. */
+.hero-title { font-size: clamp(3.4rem, min(9.2vw, 15vh), 9rem); }
+@media (min-width: 901px) and (max-height: 820px) {
+  .hero { padding-block: 2rem 2.5rem; gap: 1.5rem; }
+  .hero-title { margin-bottom: .9rem; }
+  .hero-sub { line-height: 1.5; margin-bottom: 1.2rem; }
+  .hero-cards { gap: .7rem; }
+  .glass-card { padding: .75rem 1rem; }
+  .glass-card .v { font-size: 1.8rem; }
+}
+/* Shorter still (a 720p laptop with the browser's own bars, about 550px of page): smaller
+   headline and subtitle so the two buttons stay on screen too. */
+@media (min-width: 901px) and (max-height: 620px) {
+  .hero { padding-block: 1.25rem 1.5rem; }
+  .hero-title { font-size: clamp(3rem, min(9.2vw, 13vh), 9rem); margin-bottom: .7rem; }
+  .hero-sub { font-size: .95rem; margin-bottom: 1rem; }
+  .eyebrow { margin-bottom: .6rem; }
 }

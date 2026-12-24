@@ -205,6 +205,9 @@ body.plain { background: var(--bg); }
 .doc h2 { font-size: 1.05rem; margin-top: 1.4rem; }
 .doc table { margin: 1rem 0; }
 .doc form.inline { display: flex; gap: .3rem; align-items: center; }
+/* Admin step buttons sit on the same line as their text. A class, not style='...':
+   the CSP is style-src 'self', which blocks inline style attributes. */
+form.inline-form { display: inline; }
 .doc .meta { margin-top: 0; }
 
 /* My documents */
@@ -315,4 +318,21 @@ html, body { overflow-x: clip; }
   .top { flex-wrap: wrap; gap: .5rem; }
   .findings table { table-layout: auto; }
   .findings th:nth-child(4), .findings td:nth-child(4) { display: none; } /* controls: in the drawer */
+}
+
+/* --- admin: status pills and tables that scroll inside their box on a phone */
+.state-pill { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.state-pill.ok { color: #067647; }
+.state-pill.warn { color: var(--medium); }
+.state-pill.bad { color: var(--high); }
+.table-scroll { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* --- admin pages on a phone (390px): tables scroll sideways inside the card instead of
+   clipping the Set limit / Revoke buttons or the Target / IP columns off the screen */
+body.page { max-width: 72rem; margin: 0 auto; padding: 1rem clamp(.75rem, 3vw, 1.5rem) 2rem; }
+@media (max-width: 640px) {
+  .doc { margin: .75rem; padding: 1rem; }
+  .doc table, body.page table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .doc th, body.page th { white-space: nowrap; }
+  .doc form.inline { flex-wrap: nowrap; }
 }

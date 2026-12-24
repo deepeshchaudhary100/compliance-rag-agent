@@ -765,6 +765,27 @@ def create_app(
             }
         raise HTTPException(404, "No evaluation results yet")
 
+    @app.get("/api/eval/results")
+    @rate
+    def eval_results(request: Request):
+        """The server's latest valid eval, whole: results.json and results.md exactly as the
+        run wrote them. Only metrics and model names; the eval-sync workflow downloads them
+        so the repository's eval/ and README match the live run."""
+        eval_dir = settings.data_dir / "eval"
+        try:
+            res = json.loads((eval_dir / "results.json").read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "No evaluation results on the server yet") from None
+        if not isinstance(res, dict) or (
+            res.get("dense_fallbacks", 1) != 0 or res.get("metric_version", 1) < 2
+        ):
+            raise HTTPException(404, "The server's last eval is not a valid baseline")
+        try:
+            markdown = (eval_dir / "results.md").read_text()
+        except OSError:
+            markdown = None
+        return {"json": res, "markdown": markdown}
+
     @app.get("/api/crosswalk/{control}")
     @rate
     def crosswalk_lookup(request: Request, control: str):
@@ -1295,7 +1316,7 @@ def create_app(
             mark = "&#10003; " if state == "complete" else ""
             return (
                 f"<p><b>Step {n}: {title}</b> &mdash; {mark}{esc(state)}. {detail}<br>"
-                f"<form method='post' action='{action}' style='display:inline'>"
+                f"<form method='post' action='{action}' class='inline-form'>"
                 f"<button type='submit'{dis}>{label}</button></form></p>"
             )
 
@@ -1374,9 +1395,12 @@ def create_app(
         )
         learning = _learning_html(settings.data_dir, esc)
         body = (
-            "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<title>Usage</title>"
             "<link rel='stylesheet' href='/static/styles.css'></head><body class='page'>"
             "<p><a href='/admin'>← Admin</a></p>"
+            f"<h1>System and infra health</h1>{_infra_html(settings.data_dir, esc)}"
             "<h1>Model chain</h1><p>Best first. A model that hits a limit sits out until its "
             "provider says it is back (retry delay, rate-limit reset or the daily reset), "
             "then is used again by itself. Order: the eval and examples chain, strong Gemini "
@@ -1447,6 +1471,247 @@ def create_app(
             "Sites that answer servers with a CAPTCHA or a block page (RBI does) need the "
             "file from your browser.</p><table><thead><tr><th>Source</th><th>File</th>"
             f"<th>Last fetch</th><th>Fix</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
+        )
+
+    def _infra_html(data_dir: Path, esc) -> str:
+        """The VM's own view (data/ops/health.json, written every 5 minutes by
+        cra-health.timer on the host): systemd jobs, disk, memory, the container, TLS,
+        the A1 retry, the last backup and deduplicated recent errors. No SSH needed."""
+        from datetime import UTC, datetime
+
+        path = data_dir / "ops" / "health.json"
+        try:
+            snap = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return (
+                "<p>No snapshot from the VM yet. <code>cra-ops health</code> writes "
+                "<code>data/ops/health.json</code> every 5 minutes once the next config "
+                "sync has installed <code>cra-health-snapshot</code>.</p>"
+            )
+        if not isinstance(snap, dict):
+            return "<p>The VM's snapshot could not be read.</p>"
+
+        def when(value) -> str:
+            if not value:
+                return "&mdash;"
+            try:
+                t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            except ValueError:
+                return esc(str(value))
+            return f"{t.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+
+        def pill(ok: bool | None, text: str) -> str:
+            kind = "warn" if ok is None else ("ok" if ok else "bad")
+            return f"<span class='state-pill {kind}'>{esc(text)}</span>"
+
+        def table(head: list[str], rows: list[str]) -> str:
+            th = "".join(f"<th>{h}</th>" for h in head)
+            return (
+                f"<div class='table-scroll'><table><thead><tr>{th}</tr></thead>"
+                f"<tbody>{''.join(rows)}</tbody></table></div>"
+            )
+
+        problems: list[str] = []
+        out = []
+        try:
+            gen = datetime.fromisoformat(str(snap.get("generated_at")))
+            age_min = (datetime.now(UTC) - gen).total_seconds() / 60
+        except (TypeError, ValueError):
+            age_min = None
+        if age_min is None or age_min > 15:
+            problems.append("snapshot is stale: cra-health.timer may not be running")
+        jobs = [j for j in snap.get("jobs") or [] if isinstance(j, dict)]
+        rows = []
+        for j in jobs:
+            if j.get("error"):
+                rows.append(
+                    f"<tr><td>{esc(str(j.get('unit')))}</td><td>{pill(None, 'unknown')}</td>"
+                    f"<td colspan='2'><small>{esc(str(j['error']))}</small></td></tr>"
+                )
+                continue
+            ok = j.get("result") == "success"
+            if not ok:
+                problems.append(f"{j.get('unit')} failed")
+            label = "OK" if ok else f"FAILED ({j.get('result')}, exit {j.get('exit_status')})"
+            if j.get("active") == "activating":
+                label, ok = "running now", None
+            rows.append(
+                f"<tr><td>{esc(str(j.get('unit')))}</td><td>{pill(ok, label)}</td>"
+                f"<td>{when(j.get('last_run'))}</td><td>{when(j.get('next_run'))}</td></tr>"
+            )
+            lines = [str(x) for x in j.get("last_lines") or []]
+            if lines:
+                rows.append(
+                    "<tr><td></td><td colspan='3'><details><summary>Last lines of the failed "
+                    f"run</summary><pre>{esc(chr(10).join(lines))}</pre></details></td></tr>"
+                )
+        if rows:
+            out.append(
+                "<h2>Jobs</h2>" + table(["Job", "Last result", "Last run", "Next run"], rows)
+            )
+
+        res_rows = []
+        for d in snap.get("disk") or []:
+            if not isinstance(d, dict):
+                continue
+            if d.get("error"):
+                res_rows.append(
+                    f"<tr><td>Disk {esc(str(d.get('mount')))}</td><td>{pill(None, 'unknown')}"
+                    f"</td><td><small>{esc(str(d['error']))}</small></td></tr>"
+                )
+                continue
+            pct = d.get("used_pct") or 0
+            if pct >= 85:
+                problems.append(f"disk {d.get('mount')} {pct}% full")
+            res_rows.append(
+                f"<tr><td>Disk {esc(str(d.get('mount')))}</td>"
+                f"<td>{pill(pct < 85, f'{pct}% used')}</td>"
+                f"<td>{d.get('free_gb')} GB free of {d.get('size_gb')} GB</td></tr>"
+            )
+        mem = snap.get("memory") or {}
+        if isinstance(mem, dict) and not mem.get("error"):
+            ram = mem.get("ram_used_pct") or 0
+            res_rows.append(
+                f"<tr><td>RAM</td><td>{pill(ram < 90, f'{ram}% used')}</td>"
+                f"<td>{mem.get('ram_total_mb')} MB, load {mem.get('load_1m')}</td></tr>"
+            )
+            if ram >= 90:
+                problems.append(f"RAM {ram}% used")
+            if mem.get("swap_total_mb"):
+                sw = mem.get("swap_used_pct") or 0
+                res_rows.append(
+                    f"<tr><td>Swap</td><td>{pill(sw < 75, f'{sw}% used')}</td>"
+                    f"<td>{mem.get('swap_total_mb')} MB</td></tr>"
+                )
+                if sw >= 75:
+                    problems.append(f"swap {sw}% used")
+        if res_rows:
+            out.append("<h2>Disk and memory</h2>" + table(["", "Use", "Detail"], res_rows))
+
+        facts = []
+        c = snap.get("container") or {}
+        if isinstance(c, dict):
+            if c.get("error"):
+                problems.append("app container: " + str(c["error"]))
+                facts.append(("App container", pill(False, str(c["error"]))))
+            else:
+                healthy = c.get("health") == "healthy"
+                if not healthy:
+                    problems.append(f"app container {c.get('health') or c.get('status')}")
+                facts.append(
+                    (
+                        "App container",
+                        pill(healthy, f"{c.get('status')}, {c.get('health') or 'no check'}")
+                        + f" {esc(str(c.get('name') or ''))}, up since "
+                        + when(c.get("started_at")),
+                    )
+                )
+                facts.append(
+                    (
+                        "Image",
+                        f"<code>{esc(str(c.get('digest') or c.get('image_id') or ''))}</code> "
+                        f"built {when(c.get('image_created'))}",
+                    )
+                )
+            rb = c.get("last_rollback")
+            if isinstance(rb, dict):
+                facts.append(
+                    (
+                        "Last rollback",
+                        pill(None, when(rb.get("at")))
+                        + f" image <code>{esc(str(rb.get('bad_image')))}</code> was "
+                        f"{esc(str(rb.get('health')))}, back to "
+                        f"<code>{esc(str(rb.get('back_to')))}</code>",
+                    )
+                )
+            else:
+                facts.append(("Last rollback", "none recorded"))
+            facts.append(("Images refused as unhealthy", str(int(c.get("bad_images") or 0))))
+        t = snap.get("tls") or {}
+        if isinstance(t, dict):
+            if t.get("error"):
+                problems.append("TLS check: " + str(t["error"]))
+                facts.append(("TLS certificate", pill(False, str(t["error"]))))
+            else:
+                days = int(t.get("days_left") or 0)
+                if days < 14:
+                    problems.append(f"TLS certificate expires in {days} days")
+                facts.append(
+                    (
+                        "TLS certificate",
+                        pill(days >= 14, f"{days} days left")
+                        + f" {esc(str(t.get('domain')))}, until {when(t.get('not_after'))}"
+                        + (f", {esc(str(t['issuer']))}" if t.get("issuer") else ""),
+                    )
+                )
+        b = snap.get("backup")
+        bjob = next((j for j in jobs if j.get("unit") == "cra-backup"), {})
+        if isinstance(b, dict):
+            try:
+                b_age_h = (
+                    datetime.now(UTC)
+                    - datetime.fromisoformat(str(b.get("at")).replace("Z", "+00:00"))
+                ).total_seconds() / 3600
+            except ValueError:
+                b_age_h = None
+            fresh = b_age_h is not None and b_age_h < 36
+            if not fresh:
+                problems.append("no good backup in the last 36 hours")
+            size = int(b.get("size_bytes") or 0)
+            facts.append(
+                (
+                    "Last good backup",
+                    pill(fresh and bjob.get("result", "success") == "success", when(b.get("at")))
+                    + f" {esc(str(b.get('name') or ''))}, {size / 2**20:.1f} MB",
+                )
+            )
+        else:
+            facts.append(("Last good backup", "none recorded yet"))
+        a1 = snap.get("a1_retry")
+        if isinstance(a1, dict):
+            text = (
+                f"done: {esc(str(a1['done']))}"
+                if a1.get("done")
+                else f"{int(a1.get('attempts') or 0)} attempts; latest: "
+                + esc(str(a1.get("last") or "no answer yet"))
+            )
+            facts.append(("Ampere A1 retry", text))
+        if facts:
+            out.append(
+                "<h2>Container, TLS and backups</h2>"
+                + table(["", "State"], [f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in facts])
+            )
+
+        e = snap.get("errors") or {}
+        if isinstance(e, dict):
+            items = [i for i in e.get("items") or [] if isinstance(i, dict)]
+            head = (
+                f"<h2>Recent warnings and errors (last {int(e.get('since_hours') or 24)} h)</h2>"
+                f"<p>{int(e.get('total') or 0)} lines from the cra-* jobs and the app, "
+                f"grouped; scanned {when(e.get('refreshed_at'))}.</p>"
+            )
+            if items:
+                rows = [
+                    f"<tr><td>{esc(str(i.get('source')))}</td><td>{int(i.get('count') or 0)}"
+                    f"</td><td>{when(i.get('last_seen'))}</td>"
+                    f"<td><small>{esc(str(i.get('message')))}</small></td></tr>"
+                    for i in items
+                ]
+                out.append(head + table(["Source", "Count", "Last seen", "Message"], rows))
+            else:
+                out.append(head)
+            if e.get("notes"):
+                out.append(f"<p><small>{esc('; '.join(map(str, e['notes'])))}</small></p>")
+
+        summary = (
+            pill(False, f"{len(problems)} need attention") + " " + esc("; ".join(problems))
+            if problems
+            else pill(True, "all good")
+        )
+        return (
+            f"<p>{summary}</p><p><small>From {esc(str(snap.get('host') or 'the VM'))}, "
+            f"written {when(snap.get('generated_at'))} (every 5 minutes).</small></p>"
+            + "".join(out)
         )
 
     def _learning_html(data_dir: Path, esc) -> str:

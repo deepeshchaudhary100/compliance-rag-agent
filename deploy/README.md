@@ -164,6 +164,7 @@ curl -fsSL https://raw.githubusercontent.com/deepeshchaudhary100/compliance-rag-
 - `cra-health.timer` posts `health_up` (1/0) to OCI Monitoring every 5 minutes; alarms email you when it is 0 for 10 minutes or missing for 15.
 - `cra-backup.timer` uploads a consistent copy of the SQLite databases, the embedding cache, approved publishers, retrieval tuning, the last eval results and the source PDFs the server cannot fetch again (PCI DSS and anything uploaded on `/admin/usage`) to Object Storage daily at 03:15 IST; a lifecycle rule keeps 14 days. The VM can create but not delete backups.
 - Every scheduled cra-* unit (backup, eval, discovery, self-test, update, certificate, boot) emails the owner through the `cra-alerts` topic when it fails (`OnFailure=cra-failure@%n.service`, at most once per unit every 12 hours), and `cra-ops health` emails when the disk is 90% full. Same topic and policy as the alarms; nothing new to create in OCI.
+- The same `cra-ops health` run writes `data/ops/health.json` (`deploy/health-snapshot.py`, installed as `cra-health-snapshot` by the config sync) and `/admin/usage` shows it under **System and infra health**: last result and next run of every cra-* job, disk, RAM and swap, the app container's image, health and last rollback, TLS days left, the A1 retry, the last good backup, and the last 24 hours of warnings and errors from the jobs and the app, grouped with counts. No SSH needed to see what failed. `sudo cra-ops snapshot` refreshes it by hand.
 - `.github/workflows/uptime.yml` checks `https://rag.vexibit.com/healthz` from outside every 30 minutes; a failed run emails the repository owner.
 
 ## Running the eval on the server
@@ -177,7 +178,7 @@ sudo bash deploy-run-eval.sh     # hybrid_rerank, model chain, Groq as judge
 cat data/eval/results.md
 ```
 
-Commit the better run as `eval/results.md` and `eval/results.json`; CI then gates every later change on `eval/thresholds.json`.
+Commit the better run as `eval/results.md` and `eval/results.json`; CI then gates every later change on `eval/thresholds.json`. Without SSH: run the **eval-sync** workflow (Actions tab), which downloads the server's latest valid run from `/api/eval/results`, checks it against the thresholds and prints both files in its log.
 
 ## SSH via Bastion (Windows, one command)
 

@@ -1,3 +1,5 @@
+import pytest
+
 from cra.llm.base import Message, ToolCall
 from cra.llm.gemini import to_contents
 
@@ -251,3 +253,29 @@ def test_preview_models_use_the_v1beta_api(monkeypatch):
     _ = gemini.GeminiChat(s, model="gemini-3-flash-preview").client
     _ = gemini.GeminiChat(s, model="gemini-3.6-flash").client
     assert seen == ["v1beta", None]
+
+
+@pytest.mark.parametrize("code", [503, 504])
+def test_an_outage_hands_chat_to_the_next_model_without_retries(code):
+    """504 DEADLINE_EXCEEDED arrived after the 30 s timeout, three times in a row, before
+    the chain moved on: most of the eval's 118 s p95. Now one try, then the next model."""
+    from google.genai import errors
+
+    from cra.config import Settings
+    from cra.llm.base import LLMUnavailable
+    from cra.llm.gemini import GeminiChat
+
+    calls = []
+
+    class Models:
+        def generate_content(self, **kw):
+            calls.append(1)
+            raise errors.APIError(code, {"error": {"message": "DEADLINE_EXCEEDED"}})
+
+    class Client:
+        models = Models()
+
+    chat = GeminiChat(Settings(_env_file=None), client=Client(), model="gemini-3.8-flash")
+    with pytest.raises(LLMUnavailable):
+        chat.generate([], [])
+    assert calls == [1]

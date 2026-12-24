@@ -243,6 +243,21 @@ def test_quality_reports_the_committed_eval_until_the_vm_has_its_own(tmp_path):
     assert c.get("/api/quality").json()["recall_at_5"] != 0.91
 
 
+def test_eval_results_serve_the_servers_valid_run_whole(tmp_path):
+    c = _client(ready=False, data_dir=tmp_path)
+    assert c.get("/api/eval/results").status_code == 404  # committed results are not served
+    (tmp_path / "eval").mkdir()
+    run = json.loads(Path("eval/results.json").read_text())
+    run["run"] = "2026-12-23T23:54:26+00:00"
+    (tmp_path / "eval" / "results.json").write_text(json.dumps(run))
+    (tmp_path / "eval" / "results.md").write_text("# Eval results\n")
+    body = c.get("/api/eval/results").json()
+    assert body["json"] == run and body["markdown"] == "# Eval results\n"
+    run["dense_fallbacks"] = 2  # not a valid baseline
+    (tmp_path / "eval" / "results.json").write_text(json.dumps(run))
+    assert c.get("/api/eval/results").status_code == 404
+
+
 def test_examples_carry_crosswalks_for_their_cited_nist_controls(tmp_path):
     cite = {"chunk_id": "nist-800-53r5:AC-6:0", "source_id": "nist-800-53r5", "control_id": "AC-6"}
     (tmp_path / "examples.json").write_text(

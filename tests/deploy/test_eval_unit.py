@@ -294,3 +294,22 @@ def test_the_report_email_goes_at_most_weekly(tmp_path):
 
     out, calls = _run_branch(tmp_path / "b", "--report", sent_yesterday)
     assert "not due" in out and "weekly_report.py" not in calls
+
+
+def test_folders_root_creates_are_handed_to_the_app_user_before_it_writes():
+    # Dec 23: the weekly report (root) created data/discovery first, so discover.py in the
+    # container (uid 10001) died with PermissionError on data/discovery/report.json.
+    script = SCRIPT.read_text()
+    assert "chown -R 10001:10001" in script[script.index("app_owned() {") :]
+    disc = script[script.index("--discover)") : script.index("--selftest)")]
+    assert disc.index("app_owned data/discovery") < disc.index("scripts/discover.py")
+    st = script[script.index("--selftest)") : script.index("--report)")]
+    assert st.index("app_owned data/selftest") < st.index("scripts/selftest.py")
+    rep = script[script.index("--report)") : script.index("--cleanup)")]
+    assert "mkdir -p data/discovery" not in rep and "app_owned data/discovery" in rep
+
+
+def test_discovery_runs_with_its_folder_created(tmp_path):
+    out, calls = _run_branch(tmp_path, "--discover", lambda app: None)
+    assert "scripts/discover.py" in calls
+    assert (tmp_path / "opt" / "data" / "discovery").is_dir()

@@ -164,8 +164,9 @@ def test_malformed_tool_arguments_become_empty_args():
     assert resp.tool_calls == [ToolCall("search_controls", {})]
 
 
-@pytest.mark.parametrize("status", [429, 500, 503])
-def test_retryable_status_raises_llm_unavailable_after_retries(status):
+@pytest.mark.parametrize(("status", "tries"), [(429, 3), (500, 1), (503, 1)])
+def test_retryable_status_raises_llm_unavailable(status, tries):
+    # A rate limit is retried; an outage (5xx) hands over to the next model at once.
     calls = []
 
     def handler(request):
@@ -174,7 +175,7 @@ def test_retryable_status_raises_llm_unavailable_after_retries(status):
 
     with pytest.raises(LLMUnavailable):
         _chat(handler).generate([Message("user", "q")], TOOLS)
-    assert len(calls) == 3
+    assert len(calls) == tries
 
 
 def test_retry_then_success():
