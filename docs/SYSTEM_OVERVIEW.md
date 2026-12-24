@@ -313,6 +313,7 @@ Actions are pinned to commit SHAs and kept current by Dependabot ([`dependabot.y
 | GET | `/api/crosswalk/{control}` | an SP 800-53 control ID | CSF 2.0 and ISO/IEC 27001:2022 mapping (404 if none) |
 | GET | `/api/stats` | | live numbers for the intro: indexed chunks per source, audit rules, crosswalk size, last eval |
 | GET | `/api/quality` | | headline numbers of the last valid eval, for the page's "evaluated" badge |
+| GET | `/api/eval/results` | | the server's latest valid eval, whole (`results.json` and `results.md`), read by the `eval-sync` workflow |
 
 `/api/chat` accepts an approved signed-in user (within the daily limit), a personal API token or the owner's basic-auth credentials; with none configured it answers 401 unless `ALLOW_ANONYMOUS=true`. `/healthz`, `/api/examples`, `/api/me` and the demo audit are open. The OpenAPI docs pages are disabled on the public server.
 

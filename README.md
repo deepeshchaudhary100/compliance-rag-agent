@@ -51,13 +51,13 @@ Design decisions: [`docs/adr/`](docs/adr) (14 ADRs).
 
 `python -m cra.eval.run` scores retrieval (recall@5, MRR), answers (faithfulness by an LLM judge, citation accuracy, refusals), audit detection and prompt-injection cases. CI fails if the committed results drop below [`eval/thresholds.json`](eval/thresholds.json).
 
-Latest published run ([`eval/results.md`](eval/results.md), 14 Dec 2026, 37 answerable + 3 unanswerable questions):
+Latest published run ([`eval/results.md`](eval/results.md), 23 Dec 2026, the full golden set of 80 answerable + 3 unanswerable questions):
 
-| recall@5 | MRR | faithfulness | citation accuracy | refuses unanswerable | injection cases |
-|---|---|---|---|---|---|
-| 84% | 0.68 | 97% | 79% | 100% | 4/4 |
+| recall@5 | MRR | answered | faithfulness | citation accuracy | refuses unanswerable | injection cases |
+|---|---|---|---|---|---|---|
+| 80% | 0.64 | 84% | 91% | 72% | 100% | 4/4 |
 
-The golden set has since grown to 83 questions (80 answerable, 3 unanswerable) as new sources were added; the server's next full eval replaces these numbers.
+Audit detection precision and recall are both 1.00 on the demo snapshot. The answers come from a chain of free-tier models tried in order; [`eval/results.md`](eval/results.md) breaks them down by the model that wrote each answer. The numbers are pulled from the server's own run with the `eval-sync` workflow (`GET /api/eval/results`), so no one copies them by hand.
 
 ## Quick start
 
