@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from cra.audit.scanner_map import FAMILIES, FAMILY_OF, SAME_AS
+from cra.audit.scanners import TOOL_NAMES, ScannerResult
 from cra.audit.snapshot import Allowed, Snapshot
 
 Severity = Literal["high", "medium", "low"]
@@ -26,6 +28,12 @@ class Finding(BaseModel):
     severity: Severity
     control_ids: list[str]
     detail: str
+    # Set for a Checkov or Trivy result (cra.audit.scanners): the tool, the native rule
+    # that tests the same thing (if any), and the check's own title and documentation.
+    tool: str | None = None
+    same_as: str | None = None
+    title: str | None = None
+    url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -280,7 +288,38 @@ CHECKS: dict[str, Callable[[Snapshot, datetime], Iterator[tuple[str, str]]]] = {
 }
 
 
+def scanner_finding(result: ScannerResult) -> Finding:
+    """A Checkov or Trivy result as a finding, with controls where the mapping is solid."""
+    native = SAME_AS.get(result.check_id)
+    family = FAMILIES.get(FAMILY_OF.get(result.check_id, ""))
+    if native:
+        meta = RULES[native]
+        controls, severity, title = list(meta.control_ids), meta.severity, meta.title
+    elif family:
+        controls, severity, title = list(family.controls), family.severity, family.title
+    else:
+        controls, severity, title = [], "medium", ""
+    where = f" at {result.file}:{result.start_line}" if result.file and result.start_line else ""
+    detail = f"Failed {TOOL_NAMES[result.tool]} check {result.check_id}{where}"
+    if not controls:
+        detail += "; no framework mapping yet"
+    return Finding(
+        rule_id=result.check_id,
+        resource=result.resource or result.file or "unknown",
+        # The native rule's severity for a check that tests the same thing, so one problem
+        # fails a build the same way whichever tool found it.
+        severity=severity if native else result.severity or severity,
+        control_ids=controls,
+        detail=detail + where,
+        tool=result.tool,
+        same_as=native,
+        title=result.title or title,
+        url=result.url or None,
+    )
+
+
 def audit(snapshot: Snapshot, now: datetime | None = None) -> list[Finding]:
+    """Native rule findings, then one finding per Checkov or Trivy result in the snapshot."""
     now = now or datetime.now(UTC)
     findings = []
     for rule_id, check in CHECKS.items():
@@ -295,4 +334,5 @@ def audit(snapshot: Snapshot, now: datetime | None = None) -> list[Finding]:
                     detail=detail,
                 )
             )
+    findings += [scanner_finding(r) for r in snapshot.scanner_results]
     return findings

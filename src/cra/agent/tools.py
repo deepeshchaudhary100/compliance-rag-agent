@@ -17,8 +17,9 @@ SEARCH_CONTROLS = {
 AUDIT_GCP = {
     "name": "audit_gcp",
     "description": (
-        "Run the deterministic misconfiguration rules over the attached GCP snapshot. "
-        "Returns findings with rule IDs, resources and mapped control IDs."
+        "Run the deterministic misconfiguration rules over the attached GCP snapshot, plus "
+        "any Checkov or Trivy results it carries. Returns findings with rule IDs, resources "
+        "and mapped control IDs (empty for a scanner check with no mapping yet)."
     ),
 }
 

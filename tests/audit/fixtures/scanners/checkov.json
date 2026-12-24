@@ -1,0 +1,723 @@
+{
+    "check_type": "terraform",
+    "results": {
+        "failed_checks": [
+            {
+                "check_id": "CKV_GCP_74",
+                "bc_check_id": null,
+                "check_name": "Ensure that private_ip_google_access is enabled for Subnet",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "private_ip_google_access"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    28,
+                    39
+                ],
+                "resource": "google_compute_subnetwork.app",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleSubnetworkPrivateGoogleEnabled",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "name": [
+                        {
+                            "type": "variable",
+                            "name": "region",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ],
+                    "region": [
+                        {
+                            "type": "variable",
+                            "name": "region",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_38",
+                "bc_check_id": null,
+                "check_name": "Ensure VM disks for critical VMs are encrypted with Customer Supplied Encryption Keys (CSEK)",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "boot_disk",
+                        "boot_disk/[0]/disk_encryption_key_raw",
+                        "boot_disk/[0]/kms_key_self_link"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    60,
+                    92
+                ],
+                "resource": "google_compute_instance.app",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleComputeBootDiskEncryption",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "service_account.email": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ],
+                    "zone": [
+                        {
+                            "type": "variable",
+                            "name": "region",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_40",
+                "bc_check_id": null,
+                "check_name": "Ensure that Compute instances do not have public IP addresses",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "network_interface/[0]/access_config"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    60,
+                    92
+                ],
+                "resource": "google_compute_instance.app",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleComputeExternalIP",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "service_account.email": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ],
+                    "zone": [
+                        {
+                            "type": "variable",
+                            "name": "region",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_114",
+                "bc_check_id": null,
+                "check_name": "Ensure public access prevention is enforced on Cloud Storage bucket",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "public_access_prevention"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    94,
+                    99
+                ],
+                "resource": "google_storage_bucket.reports",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleStoragePublicAccessPrevention",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "name": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        },
+                        {
+                            "type": "resource",
+                            "name": "google_storage_bucket.reports",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_29",
+                "bc_check_id": null,
+                "check_name": "Ensure that Cloud Storage buckets have uniform bucket-level access enabled",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "uniform_bucket_level_access"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    94,
+                    99
+                ],
+                "resource": "google_storage_bucket.reports",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleStorageBucketUniformAccess",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "name": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        },
+                        {
+                            "type": "resource",
+                            "name": "google_storage_bucket.reports",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_62",
+                "bc_check_id": null,
+                "check_name": "Bucket should log access",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "logging/[0]/log_bucket"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    94,
+                    99
+                ],
+                "resource": "google_storage_bucket.reports",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.CloudStorageLogging",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "name": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        },
+                        {
+                            "type": "resource",
+                            "name": "google_storage_bucket.reports",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_78",
+                "bc_check_id": null,
+                "check_name": "Ensure Cloud storage has versioning enabled",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "versioning/[0]/enabled"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    94,
+                    99
+                ],
+                "resource": "google_storage_bucket.reports",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.CloudStorageVersioningEnabled",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "name": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        },
+                        {
+                            "type": "resource",
+                            "name": "google_storage_bucket.reports",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_3",
+                "bc_check_id": null,
+                "check_name": "Ensure Google compute firewall ingress does not allow unrestricted rdp access",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "allow/[0]/ports",
+                        "source_ranges"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    108,
+                    118
+                ],
+                "resource": "google_compute_firewall.ssh_vendor",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleComputeFirewallUnrestrictedIngress3389",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "network": [
+                        {
+                            "type": "resource",
+                            "name": "google_compute_network.app",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_2",
+                "bc_check_id": null,
+                "check_name": "Ensure Google compute firewall ingress does not allow unrestricted ssh access",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "allow/[0]/ports",
+                        "source_ranges"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    108,
+                    118
+                ],
+                "resource": "google_compute_firewall.ssh_vendor",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleComputeFirewallUnrestrictedIngress22",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "network": [
+                        {
+                            "type": "resource",
+                            "name": "google_compute_network.app",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_28",
+                "bc_check_id": null,
+                "check_name": "Ensure that Cloud Storage bucket is not anonymously or publicly accessible",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "members",
+                        "member"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    120,
+                    124
+                ],
+                "resource": "google_storage_bucket_iam_member.reports_public",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleStorageBucketNotPublic",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "bucket": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        },
+                        {
+                            "type": "resource",
+                            "name": "google_storage_bucket.reports",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_42",
+                "bc_check_id": null,
+                "check_name": "Ensure that Service Account has no Admin privileges",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "member",
+                        "role"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    126,
+                    130
+                ],
+                "resource": "google_project_iam_member.ci_editor",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleProjectAdminServiceAccount",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "member": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ],
+                    "project": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_117",
+                "bc_check_id": null,
+                "check_name": "Ensure basic roles are not used at project level.",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "role"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    126,
+                    130
+                ],
+                "resource": "google_project_iam_member.ci_editor",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleProjectBasicRole",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "member": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ],
+                    "project": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            },
+            {
+                "check_id": "CKV_GCP_49",
+                "bc_check_id": null,
+                "check_name": "Ensure roles do not impersonate or manage Service Accounts used at project level",
+                "check_result": {
+                    "result": "FAILED",
+                    "evaluated_keys": [
+                        "role"
+                    ]
+                },
+                "code_block": null,
+                "file_path": "/main.tf",
+                "file_abs_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "repo_file_path": "/tests/audit/fixtures/guardrail/main.tf",
+                "file_line_range": [
+                    126,
+                    130
+                ],
+                "resource": "google_project_iam_member.ci_editor",
+                "evaluations": null,
+                "check_class": "checkov.terraform.checks.resource.gcp.GoogleProjectImpersonationRole",
+                "fixed_definition": null,
+                "entity_tags": null,
+                "caller_file_path": null,
+                "caller_file_line_range": null,
+                "resource_address": null,
+                "severity": null,
+                "bc_category": null,
+                "benchmarks": {},
+                "description": null,
+                "short_description": null,
+                "vulnerability_details": null,
+                "connected_node": null,
+                "guideline": null,
+                "details": [],
+                "check_len": null,
+                "definition_context_file_path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/main.tf",
+                "breadcrumbs": {
+                    "member": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ],
+                    "project": [
+                        {
+                            "type": "variable",
+                            "name": "project",
+                            "path": "/work/compliance-rag-agent/tests/audit/fixtures/guardrail/variables.tf",
+                            "module_connection": false
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "summary": {
+        "passed": 46,
+        "failed": 13,
+        "skipped": 0,
+        "parsing_errors": 0,
+        "resource_count": 10,
+        "checkov_version": "3.4.17"
+    }
+}

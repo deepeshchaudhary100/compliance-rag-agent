@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from cra.audit.scanners import ScannerResult
+
 
 class SnapshotError(ValueError):
     """The snapshot is not valid JSON or does not match the expected shape."""
@@ -108,12 +110,15 @@ class Snapshot(BaseModel):
     instances: list[Instance] = []
     sql_instances: list[SqlInstance] = []
     bigquery_datasets: list[BigQueryDataset] = []
+    # Failed checks from a Checkov or Trivy report, audited next to the native rules.
+    scanner_results: list[ScannerResult] = []
 
 
 def load_snapshot(data: bytes | str | Path) -> Snapshot:
-    """Read this project's snapshot JSON, `terraform show -json` (state or plan) output, or a
-    Cloud Asset Inventory export (`gcloud asset export` NDJSON or `gcloud asset list` JSON)."""
-    from cra.audit import importers
+    """Read this project's snapshot JSON, `terraform show -json` (state or plan) output, a
+    Cloud Asset Inventory export (`gcloud asset export` NDJSON or `gcloud asset list` JSON),
+    or a Checkov (`-o json`) or Trivy (`config -f json`) misconfiguration report."""
+    from cra.audit import importers, scanners
 
     if isinstance(data, Path):
         data = data.read_text()
@@ -129,6 +134,14 @@ def load_snapshot(data: bytes | str | Path) -> Snapshot:
             parsed = importers.parse_lines(data)  # NDJSON, as gcloud asset export writes it
         except importers.ImportShapeError:
             raise SnapshotError(f"Snapshot is not valid JSON: {exc}") from exc
+    tool = scanners.detect(parsed)
+    if tool is not None:
+        try:
+            return Snapshot(scanner_results=scanners.parse(parsed))
+        except (scanners.ScannerShapeError, ValueError, TypeError) as exc:
+            raise SnapshotError(
+                f"Could not read the {scanners.TOOL_NAMES[tool]} report: {exc}"
+            ) from exc
     kind = importers.detect(parsed)
     if kind != "snapshot":
         try:

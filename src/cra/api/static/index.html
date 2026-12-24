@@ -106,7 +106,7 @@
       <article class="chapter reveal spot" data-step="4">
         <span class="ch-n">04</span>
         <h3>From configuration to fix</h3>
-        <p>Upload a snapshot, <code>terraform show -json</code> or a Cloud Asset export. Deterministic rules flag misconfigurations with CIS, NIST and PCI controls, NIST crosswalks to CSF 2.0 and ISO 27001, and a draft Terraform fix.</p>
+        <p>Upload a snapshot, <code>terraform show -json</code>, a Cloud Asset export, or a Checkov or Trivy JSON report. Deterministic rules flag misconfigurations with CIS, NIST and PCI controls, NIST crosswalks to CSF 2.0 and ISO 27001, and a draft Terraform fix.</p>
         <p class="ch-stat"><span class="num" data-count="rules">0</span> rules · <span class="num" data-count="crosswalk">0</span> controls crosswalked</p>
         <a class="button magnetic" href="#workbench">Open the workbench</a>
       </article>
@@ -143,7 +143,7 @@
         <h2>Findings <span id="findings-count" class="count"></span></h2>
         <span id="snapshot-label" class="pill muted">No snapshot</span>
         <button id="demo-btn" type="button">Run demo audit</button>
-        <label id="upload-btn" class="button secondary" for="file-input" title="This app's snapshot JSON, terraform show -json output, or a gcloud asset export (JSON or NDJSON)">Upload snapshot</label>
+        <label id="upload-btn" class="button secondary" for="file-input" title="This app's snapshot JSON, terraform show -json output, a gcloud asset export (JSON or NDJSON), or a Checkov / Trivy JSON report">Upload snapshot</label>
         <input id="file-input" type="file" accept="application/json,.json,.jsonl,.ndjson" hidden>
       </div>
       <p id="findings-empty" class="empty">Run the demo audit to see misconfigurations, mapped controls and draft fixes. Anyone can run it. Signed in, you can also drop a snapshot, <code>terraform show -json</code> output or a <code>gcloud asset</code> export here.</p>

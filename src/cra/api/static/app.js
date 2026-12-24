@@ -289,9 +289,14 @@ function citationNodes(c, crosswalk) {
 function findingNodes(f, fix, crosswalk) {
   const nodes = [
     el("div", { class: `meta-line sev ${f.severity}` }, `${f.severity} severity · ${f.rule_id}`),
+    f.title ? el("div", { class: "meta-line" }, f.title) : null,
     el("div", {}, f.detail),
+    f.same_as ? el("div", { class: "meta-line" }, `Tests the same thing as rule ${f.same_as}.`) : null,
+    f.url && /^https:\/\//.test(f.url)
+      ? el("a", { href: f.url, target: "_blank", rel: "noopener noreferrer" }, "Check documentation ↗")
+      : null,
     el("h3", {}, "Controls"),
-    el("div", { class: "meta-line" }, f.control_ids.join(", ")),
+    el("div", { class: "meta-line" }, f.control_ids.join(", ") || "Not mapped to a framework yet"),
   ];
   for (const id of f.control_ids) {
     const node = crosswalk?.[id] && crosswalkNode(crosswalk[id]);
