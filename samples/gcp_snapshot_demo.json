@@ -107,7 +107,8 @@
         }
       ],
       "public_access_prevention": "inherited",
-      "uniform_bucket_level_access": true
+      "uniform_bucket_level_access": true,
+      "cmek": true
     },
     {
       "name": "demo-payments-logs",
@@ -120,7 +121,8 @@
         }
       ],
       "public_access_prevention": "enforced",
-      "uniform_bucket_level_access": true
+      "uniform_bucket_level_access": true,
+      "cmek": true
     },
     {
       "name": "demo-payments-legacy-exports",
@@ -133,7 +135,8 @@
         }
       ],
       "public_access_prevention": "enforced",
-      "uniform_bucket_level_access": false
+      "uniform_bucket_level_access": false,
+      "cmek": false
     }
   ],
   "service_account_keys": [
@@ -224,11 +227,13 @@
       "authorized_networks": [
         "0.0.0.0/0"
       ],
-      "require_ssl": false
+      "require_ssl": false,
+      "cmek": true
     },
     {
       "name": "reports-db",
-      "backups_enabled": false
+      "backups_enabled": false,
+      "cmek": false
     }
   ],
   "bigquery_datasets": [
@@ -236,13 +241,52 @@
       "name": "public_exports",
       "members": [
         "allUsers"
-      ]
+      ],
+      "cmek": false
     },
     {
       "name": "analytics",
       "members": [
         "group:analysts@example.com"
+      ],
+      "cmek": true
+    }
+  ],
+  "gke_clusters": [
+    {
+      "name": "payments-gke",
+      "workload_identity": false,
+      "shielded_nodes": false,
+      "network_policy": false,
+      "public_endpoint": true,
+      "authorized_networks": [
+        "0.0.0.0/0"
       ]
+    },
+    {
+      "name": "batch-autopilot",
+      "autopilot": true,
+      "public_endpoint": true,
+      "authorized_networks": [
+        "10.20.0.0/16"
+      ]
+    }
+  ],
+  "kms_keys": [
+    {
+      "name": "statements-key",
+      "key_ring": "payments",
+      "rotation_days": 365
+    },
+    {
+      "name": "logs-key",
+      "key_ring": "payments",
+      "rotation_days": 90
+    },
+    {
+      "name": "release-signing",
+      "key_ring": "payments",
+      "purpose": "ASYMMETRIC_SIGN"
     }
   ]
 }

@@ -42,6 +42,8 @@ class Bucket(BaseModel):
     iam_bindings: list[IamBinding] = []
     public_access_prevention: str = "inherited"
     uniform_bucket_level_access: bool = False
+    # Encrypted by default with a customer-managed (Cloud KMS) key. Unknown: not reported.
+    cmek: bool = True
 
 
 class ServiceAccountKey(BaseModel):
@@ -89,11 +91,34 @@ class SqlInstance(BaseModel):
     authorized_networks: list[str] = []
     require_ssl: bool = True
     backups_enabled: bool = True
+    cmek: bool = True  # disk encrypted with a customer-managed key
 
 
 class BigQueryDataset(BaseModel):
     name: str
     members: list[str] = []  # principals in the dataset's access list
+    cmek: bool = True  # a default customer-managed key for its tables
+
+
+class GkeCluster(BaseModel):
+    """A GKE cluster. Unknown settings default to the safe value: not reported."""
+
+    name: str
+    autopilot: bool = False  # Autopilot enforces these settings itself
+    workload_identity: bool = True
+    shielded_nodes: bool = True
+    network_policy: bool = True  # NetworkPolicy enforcement, or GKE Dataplane V2
+    # The control plane's public endpoint is reachable, from these CIDRs; None when no
+    # authorized-networks list restricts it (reachable from any address).
+    public_endpoint: bool = False
+    authorized_networks: list[str] | None = None
+
+
+class KmsKey(BaseModel):
+    name: str  # the key's own name; key_ring says where it lives
+    key_ring: str = ""
+    purpose: str = "ENCRYPT_DECRYPT"
+    rotation_days: float | None = None  # None: no automatic rotation
 
 
 class Snapshot(BaseModel):
@@ -110,6 +135,8 @@ class Snapshot(BaseModel):
     instances: list[Instance] = []
     sql_instances: list[SqlInstance] = []
     bigquery_datasets: list[BigQueryDataset] = []
+    gke_clusters: list[GkeCluster] = []
+    kms_keys: list[KmsKey] = []
     # Failed checks from a Checkov or Trivy report, audited next to the native rules.
     scanner_results: list[ScannerResult] = []
 

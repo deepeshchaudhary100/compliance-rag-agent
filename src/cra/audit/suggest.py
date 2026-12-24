@@ -185,6 +185,23 @@ def _no_external_ip(f: Finding, lines, s, e, snapshot) -> Suggestion | None:
     )
 
 
+def _set_or_add(name: str, value: str, why: str):
+    """Set `name = value` in the block, or add it as the block's first argument."""
+
+    def make(f: Finding, lines, s, e, snapshot) -> Suggestion | None:
+        if any(_META.match(line) for line in lines[s : e + 1]):
+            return None
+        n = _attr(lines, s, e, name)
+        if n is not None:
+            return _single(n, _set_value(lines[n], value), why)
+        kids = _children(lines, s, e)
+        indent = re.match(r"^\s*", kids[0][2]).group(0) if kids else "  "
+        new = [lines[s], f"{indent}{name} = {value}"] + ([""] if kids else [])
+        return Suggestion(s + 1, s + 1, new, why)
+
+    return make
+
+
 SUGGESTERS = {
     "GCP-FW-001": _firewall,
     "GCP-FW-002": _firewall,
@@ -200,6 +217,10 @@ SUGGESTERS = {
         nested=("shielded_instance_config",),
     ),
     "GCP-VM-006": _no_external_ip,
+    "GCP-KMS-001": _set_or_add(
+        "rotation_period", '"7776000s"', "Rotate the key automatically every 90 days."
+    ),
+    "GCP-GKE-002": _set_or_add("enable_shielded_nodes", "true", "Turn on Shielded GKE nodes."),
     "GCP-SQL-004": _bool(
         "enabled",
         "true",
