@@ -15,6 +15,11 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    ignore:
+      # fastembed/flashrank need tokenizers <1 (1.0 removed enable_truncation): an update
+      # cannot resolve, and failed the weekly run. Raise by hand when they support 1.x.
+      - dependency-name: tokenizers
+        versions: [">=1"]
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}

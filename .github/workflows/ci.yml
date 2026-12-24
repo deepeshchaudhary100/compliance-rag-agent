@@ -107,7 +107,7 @@ jobs:
           fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.changes.outputs.image == 'true'
-      - name: Build for scanning (amd64)
+      - name: Build amd64 once (scanned below, then pushed as is on main)
         if: steps.changes.outputs.image == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -129,19 +129,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push amd64 (the image the VM runs; layers come from the cache)
+      - name: Push amd64 (the exact image that was scanned, no second build)
         if: steps.changes.outputs.image == 'true' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:${{ github.sha }}-amd64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        run: |
+          set -euxo pipefail
+          for tag in latest "${{ github.sha }}" "${{ github.sha }}-amd64"; do
+            docker tag cra:scan "$IMAGE:$tag"
+            docker push --quiet "$IMAGE:$tag"
+          done
       - name: Tell the server to deploy now
         # The VM still polls every 5 minutes; this makes it pull within seconds. The app
         # accepts only a GitHub-signed token for this repository's main branch.
