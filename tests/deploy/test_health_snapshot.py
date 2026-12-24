@@ -11,6 +11,9 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path("deploy/health-snapshot.py").resolve()
+# The VM runs the script with its system python3 (3.9 on Oracle Linux 9). CI runs it with
+# the project's Python; SNAPSHOT_PYTHON=python3.9 runs these tests on the oldest one.
+PYTHON = os.environ.get("SNAPSHOT_PYTHON", sys.executable)
 
 FAKE_SYSTEMCTL = r"""#!/usr/bin/env bash
 unit=$2
@@ -83,7 +86,7 @@ def env(tmp_path):
 
 
 def snap(env) -> dict:
-    subprocess.run([sys.executable, "-I", str(SCRIPT)], env=env, check=True, timeout=60)
+    subprocess.run([PYTHON, "-I", str(SCRIPT)], env=env, check=True, timeout=60)
     return json.loads((Path(env["APP_DIR"]) / "data" / "ops" / "health.json").read_text())
 
 
@@ -132,3 +135,16 @@ def test_a_missing_command_leaves_a_note_not_a_failure(env):
     s = snap({**env, "SYSTEMCTL": "/nonexistent", "DOCKER": "/nonexistent"})
     assert all("error" in j for j in s["jobs"])
     assert "error" in s["container"] and s["errors"]["notes"]
+
+
+def test_script_avoids_python_311_only_names():
+    # datetime.UTC is 3.11+: on the VM's python3.9 the import failed and no snapshot was
+    # ever written ("No snapshot from the VM yet" on /admin/usage).
+    import ast
+
+    tree = ast.parse(SCRIPT.read_text(), feature_version=(3, 9))
+    imported = {
+        (n.module, a.name) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names
+    }
+    attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    assert ("datetime", "UTC") not in imported and "UTC" not in attrs
