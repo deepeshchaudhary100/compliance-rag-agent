@@ -1840,8 +1840,8 @@ def create_app(
         else:
             raise HTTPException(
                 400,
-                "Upload a snapshot: this app's JSON, terraform show -json output, or a Cloud "
-                "Asset export; or use the demo snapshot",
+                "Upload a snapshot: this app's JSON, terraform show -json output, a Cloud "
+                "Asset export, or a Checkov or Trivy JSON report; or use the demo snapshot",
             )
         findings = audit(snapshot)
         return {

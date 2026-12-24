@@ -1,10 +1,13 @@
 """cra-audit: the PR compliance guardrail on the command line.
 
-    cra-audit check plan.json [--fail-on high] [--only-changed] [--crosswalk crosswalk.json]
+    cra-audit check plan.json [--scan checkov.json] [--fail-on high] [--only-changed]
+    cra-audit check checkov.json        # a Checkov or Trivy report on its own
     cra-audit fetch-crosswalk crosswalk.json
 
 `check` reads `terraform show -json` output (a saved plan or state), runs the deterministic
-GCP rules, and prints failing controls with draft HCL fixes. With --github it also writes
+GCP rules, and prints failing controls with draft HCL fixes. Checkov (`-o json`) and Trivy
+(`config -f json`) reports, given with --scan or as the input itself, add their failed
+checks, mapped to the same frameworks where the mapping is solid. With --github it also writes
 workflow annotations and the job summary, and comments on the pull request.
 Exit codes: 0 pass, 1 findings at or above --fail-on, 2 bad input.
 """
@@ -93,6 +96,14 @@ def cmd_check(args) -> int:
     except OSError as exc:
         print(f"cra-audit: cannot read {args.plan}: {exc}", file=sys.stderr)
         return 2
+    scans = []
+    for path in args.scan or []:
+        try:
+            scans.append(Path(path).read_bytes())
+        except OSError as exc:
+            print(f"cra-audit: cannot read {path}: {exc}", file=sys.stderr)
+            return 2
+        log.debug("scanner report %s (%d bytes)", path, len(scans[-1]))
     crosswalk = args.crosswalk if args.crosswalk and Path(args.crosswalk).is_file() else None
     if args.crosswalk and not crosswalk:
         log.warning("crosswalk file %s not found; continuing without it", args.crosswalk)
@@ -104,14 +115,17 @@ def cmd_check(args) -> int:
             only_changed=args.only_changed,
             crosswalk_file=crosswalk,
             plan_path=args.plan,
+            scans=scans,
         )
     except PlanError as exc:
         print(f"cra-audit: {exc}", file=sys.stderr)
         return 2
     log.debug(
-        "plan=%s resources=%d findings=%d skipped_unchanged=%d crosswalk_controls=%d",
+        "plan=%s resources=%d scanner_results=%s findings=%d skipped_unchanged=%d "
+        "crosswalk_controls=%d",
         args.plan,
         report.resources,
+        report.scanner_results,
         len(report.findings),
         report.skipped_unchanged,
         report.crosswalk_controls,
@@ -185,7 +199,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     c = sub.add_parser("check", help="audit terraform show -json output")
-    c.add_argument("plan", help="terraform show -json output (file, or - for stdin)")
+    c.add_argument(
+        "plan",
+        help="terraform show -json output, or a Checkov / Trivy JSON report (file, or - for stdin)",
+    )
+    c.add_argument(
+        "--scan",
+        action="append",
+        metavar="REPORT",
+        help="a Checkov (-o json) or Trivy (config -f json) report to add; repeatable",
+    )
     c.add_argument("--format", choices=["text", "markdown", "json", "sarif"], default="text")
     c.add_argument("--json-out", help="also write the JSON report here")
     c.add_argument("--markdown-out", help="also write the Markdown report here")

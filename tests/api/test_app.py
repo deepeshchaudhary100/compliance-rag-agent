@@ -290,3 +290,13 @@ def test_stats_give_the_intro_live_numbers(tmp_path):
 def test_stats_without_an_index():
     body = _client(ready=False).get("/api/stats").json()
     assert body["chunks"] == 0 and body["sources"] == {}
+
+
+def test_audit_upload_of_a_checkov_report():
+    report = Path("tests/audit/fixtures/scanners/checkov.json").read_text()
+    r = _client().post("/api/audit", files={"file": ("checkov.json", report, "application/json")})
+    assert r.status_code == 200
+    body = r.json()
+    ssh = next(f for f in body["findings"] if f["rule_id"] == "CKV_GCP_2")
+    assert ssh["tool"] == "checkov" and ssh["same_as"] == "GCP-FW-001"
+    assert len(body["fixes"]) == len(body["findings"]) == 13

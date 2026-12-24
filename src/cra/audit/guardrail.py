@@ -17,8 +17,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from cra.audit import scanners
 from cra.audit.fixes import propose_fix
-from cra.audit.rules import RULES, Finding, Severity, audit
+from cra.audit.rules import RULES, Finding, Severity, audit, scanner_finding
+from cra.audit.scanners import TOOL_NAMES, ScannerResult
 from cra.audit.snapshot import Snapshot, SnapshotError, load_snapshot
 from cra.audit.suggest import Suggestion, suggest
 from cra.crosswalk import Crosswalk, normalize
@@ -94,6 +96,8 @@ class GuardrailFinding:
     fix_explanation: str | None = None
     crosswalk: dict[str, dict] = field(default_factory=dict)
     suggestion: Suggestion | None = None
+    # Checkov / Trivy checks that reported the same problem on the same resource.
+    also_reported_by: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -111,6 +115,7 @@ class GuardrailFinding:
             "fix_explanation": self.fix_explanation,
             "crosswalk": self.crosswalk,
             "suggestion": self.suggestion.to_dict() if self.suggestion else None,
+            "also_reported_by": self.also_reported_by,
         }
 
 
@@ -124,6 +129,8 @@ class Report:
     resources: int
     crosswalk_controls: int
     plan_path: str = ""
+    # Failed checks read from Checkov / Trivy reports, per tool, before de-duplication.
+    scanner_results: dict[str, int] = field(default_factory=dict)
 
     def counts(self) -> dict[str, int]:
         out = {"high": 0, "medium": 0, "low": 0}
@@ -147,6 +154,7 @@ class Report:
             "skipped_unchanged": self.skipped_unchanged,
             "resources": self.resources,
             "rules": len(RULES),
+            "scanner_results": self.scanner_results,
             "crosswalk_controls": self.crosswalk_controls,
             "counts": self.counts(),
             "findings": [g.to_dict() for g in self.findings],
@@ -156,13 +164,20 @@ class Report:
 # --- reading the plan -------------------------------------------------------------------
 
 
-def read_plan(data: bytes | str) -> dict:
+def _json(data: bytes | str):
     if isinstance(data, bytes):
         data = data.decode("utf-8-sig")
     try:
-        parsed = json.loads(data)
+        return json.loads(data)
     except json.JSONDecodeError as exc:
-        raise PlanError(f"not JSON ({exc}); pass the output of `terraform show -json`") from exc
+        raise PlanError(
+            f"not JSON ({exc}); pass the output of `terraform show -json`, "
+            "`checkov -o json` or `trivy config -f json`"
+        ) from exc
+
+
+def read_plan(data: bytes | str) -> dict:
+    parsed = _json(data)
     if not isinstance(parsed, dict) or "format_version" not in parsed:
         raise PlanError("not `terraform show -json` output (no format_version)")
     if "planned_values" not in parsed and "values" not in parsed:
@@ -364,6 +379,91 @@ def _crosswalk_for(finding: Finding, crosswalk: Crosswalk | None) -> dict[str, d
     return crosswalk.many(dict.fromkeys(nist))
 
 
+def read_scan(data: bytes | str) -> list[ScannerResult]:
+    parsed = _json(data)
+    if scanners.detect(parsed) is None:
+        raise PlanError("not a Checkov (`-o json`) or Trivy (`config -f json`) report")
+    try:
+        return scanners.parse(parsed)
+    except (scanners.ScannerShapeError, ValueError, TypeError) as exc:
+        raise PlanError(f"could not read the scanner report: {exc}") from exc
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def scanner_location(
+    r: ScannerResult, root_dir: Path, repo_root: Path, cache: dict
+) -> Location | None:
+    """The .tf block a scanner pointed at: Checkov's repository-relative path first, then
+    the file relative to the scanned directory. Only files inside the repository."""
+    if not r.start_line:
+        return None
+    names = [n.lstrip("/") for n in (r.repo_file, r.file) if n]
+    candidates = [repo_root / names[0]] if r.repo_file else []
+    candidates += [base / n for n in names for base in (root_dir, repo_root)]
+    for path in candidates:
+        if path.is_file() and _inside(path, repo_root):
+            if path not in cache:
+                cache[path] = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            end = min(max(r.end_line, r.start_line), max(len(cache[path]), r.start_line))
+            rel = path.resolve().relative_to(repo_root.resolve()).as_posix()
+            return Location(rel, r.start_line, end, path)
+    return None
+
+
+def _scanner_findings(
+    results: list[ScannerResult],
+    natives: list[GuardrailFinding],
+    changed: set[str] | None,
+    only_changed: bool,
+    root_dir: Path,
+    repo_root: Path,
+    cache: dict,
+) -> tuple[list[GuardrailFinding], int]:
+    """Scanner results as guardrail findings. A result that tests what a native rule tests,
+    on a resource the native rule already reported, is folded into that finding."""
+    out, skipped = [], 0
+    for r in results:
+        f = scanner_finding(r)
+        label = f"{TOOL_NAMES[r.tool]} {r.check_id}"
+        twin = next(
+            (
+                g
+                for g in natives
+                if f.same_as == g.finding.rule_id and r.resource and r.resource in g.addresses
+            ),
+            None,
+        )
+        if twin is not None:
+            if label not in twin.also_reported_by:
+                twin.also_reported_by.append(label)
+            continue
+        address = [r.resource] if _split_address(r.resource) else []
+        is_changed = changed is None or not address or address[0] in changed
+        if only_changed and not is_changed:
+            skipped += 1
+            continue
+        g = GuardrailFinding(
+            finding=f,
+            title=f.title or r.check_id,
+            addresses=address,
+            changed=is_changed,
+            location=scanner_location(r, root_dir, repo_root, cache),
+        )
+        if r.resolution or r.url:
+            g.fix_explanation = " ".join(
+                x for x in (r.resolution, f"Check documentation: {r.url}" if r.url else "") if x
+            )
+        out.append(g)
+    return out, skipped
+
+
 def check(
     plan_data: bytes | str,
     *,
@@ -373,13 +473,24 @@ def check(
     crosswalk_file: Path | str | None = None,
     now: datetime | None = None,
     plan_path: str = "",
+    scans: list[bytes | str] = (),
 ) -> Report:
-    plan = read_plan(plan_data)
-    try:
-        snapshot: Snapshot = load_snapshot(json.dumps(plan))
-    except SnapshotError as exc:
-        raise PlanError(str(exc)) from exc
-    resources = plan_resources(plan)
+    """Audit a plan (or state). plan_data may also be a Checkov or Trivy report on its own;
+    scans are more such reports, audited with the plan."""
+    parsed = _json(plan_data)
+    results: list[ScannerResult] = []
+    if scanners.detect(parsed) is not None:
+        results, plan = read_scan(plan_data), {}
+        snapshot = Snapshot()
+    else:
+        plan = read_plan(plan_data)
+        try:
+            snapshot = load_snapshot(json.dumps(plan))
+        except SnapshotError as exc:
+            raise PlanError(str(exc)) from exc
+    for scan in scans:
+        results += read_scan(scan)
+    resources = plan_resources(plan) if plan else []
     changed = changed_addresses(plan)
     crosswalk = Crosswalk(Path(crosswalk_file)) if crosswalk_file else None
     if crosswalk is not None and not crosswalk.available():
@@ -387,6 +498,7 @@ def check(
     root_dir, repo_root = Path(root_dir), Path(repo_root)
     cache: dict = {}
     findings, skipped = [], 0
+    natives: list[GuardrailFinding] = []
     for f in audit(snapshot, now=now or datetime.now(UTC)):
         addresses = addresses_for(f, resources)
         is_changed = changed is None or not addresses or any(a in changed for a in addresses)
@@ -408,7 +520,14 @@ def check(
         g.crosswalk = _crosswalk_for(f, crosswalk)
         if g.location and g.location.file in cache:
             g.suggestion = suggest(f, cache[g.location.file], g.location.line, snapshot)
-        findings.append(g)
+        natives.append(g)
+    scanned, scan_skipped = _scanner_findings(
+        results, natives, changed, only_changed, root_dir, repo_root, cache
+    )
+    for g in scanned:
+        g.crosswalk = _crosswalk_for(g.finding, crosswalk)
+    findings = natives + scanned
+    skipped += scan_skipped
     findings.sort(key=lambda g: (-SEVERITY_ORDER[g.finding.severity], g.finding.rule_id))
     return Report(
         findings=findings,
@@ -419,6 +538,10 @@ def check(
         resources=len(resources),
         crosswalk_controls=crosswalk.size() if crosswalk else 0,
         plan_path=plan_path,
+        scanner_results={
+            TOOL_NAMES[t]: sum(r.tool == t for r in results)
+            for t in sorted({r.tool for r in results})
+        },
     )
 
 
@@ -436,7 +559,16 @@ def _code(text: str) -> str:
 
 
 def _controls(g: GuardrailFinding) -> str:
-    return ", ".join(g.finding.control_ids)
+    return ", ".join(g.finding.control_ids) or "not mapped yet"
+
+
+def _scanned_note(report: Report) -> str:
+    if not report.scanner_results:
+        return ""
+    parts = ", ".join(f"{n} from {tool}" for tool, n in report.scanner_results.items())
+    return (
+        f" Scanner results read: {parts}; a check that repeats a native finding is folded into it."
+    )
 
 
 def _crosswalk_lines(g: GuardrailFinding) -> list[str]:
@@ -466,6 +598,12 @@ def finding_markdown(g: GuardrailFinding, heading: bool = True) -> str:
         parts.append(f"**{_SEV_LABEL[f.severity]} · {f.rule_id} · {g.title}**")
     parts.append(f"{f.detail} (resource {_code(f.resource)}).")
     parts.append(f"Controls: {_controls(g)}")
+    if f.tool and f.same_as:
+        parts.append(f"Tests the same thing as the native rule {f.same_as}.")
+    if f.url:
+        parts.append(f"Check documentation: {f.url}")
+    if g.also_reported_by:
+        parts.append(f"Also reported by {', '.join(g.also_reported_by)}.")
     xw = _crosswalk_lines(g)
     if xw:
         parts.append("\n".join(xw))
@@ -476,6 +614,8 @@ def finding_markdown(g: GuardrailFinding, heading: bool = True) -> str:
             f"One-click fix for {_code(g.location.path)} {where}: {s.explanation} "
             "(posted as a GitHub suggestion when those lines are in the pull request's diff)"
         )
+    if not g.fix and g.fix_explanation and f.tool:
+        parts.append(f"How to fix ({f.tool}): {g.fix_explanation}")
     if g.fix:
         explanation = f"{g.fix_explanation}\n\n" if g.fix_explanation else ""
         parts.append(
@@ -502,16 +642,17 @@ def to_markdown(
         else "every resource in the state"
     )
     head = [MARKER, "## Compliance guardrail"]
+    checked = (
+        f"{len(RULES)} deterministic GCP rules checked {report.resources} resources ({scope})."
+        if report.resources or not report.scanner_results
+        else "No plan given: only the scanner results are reported."
+    ) + _scanned_note(report)
     if total == 0:
-        head.append(
-            f"No findings. {len(RULES)} deterministic GCP rules checked "
-            f"{report.resources} resources ({scope})."
-        )
+        head.append(f"No findings. {checked}")
     else:
         head.append(
             f"**{total} finding{'s' if total != 1 else ''}**: {c['high']} high, "
-            f"{c['medium']} medium, {c['low']} low. {len(RULES)} deterministic GCP rules "
-            f"checked {report.resources} resources ({scope})."
+            f"{c['medium']} medium, {c['low']} low. {checked}"
         )
     notes = []
     if report.skipped_unchanged:
@@ -575,6 +716,7 @@ def to_text(report: Report) -> str:
         f"cra-guardrail: {len(report.findings)} finding(s) "
         f"(high {c['high']}, medium {c['medium']}, low {c['low']}) in project "
         f"{report.project_id}; {report.resources} resources, {len(RULES)} rules"
+        + "".join(f"; {n} {tool} result(s)" for tool, n in report.scanner_results.items())
         + (
             f"; {report.skipped_unchanged} on unchanged resources skipped"
             if report.skipped_unchanged
@@ -629,6 +771,27 @@ SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_LEVEL = {"high": "error", "medium": "warning", "low": "note"}
 SECURITY_SEVERITY = {"high": "8.0", "medium": "5.5", "low": "3.0"}  # code scanning's bands
 TOOL_URI = "https://github.com/deepeshchaudhary100/compliance-rag-agent/tree/main/guardrail"
+
+
+def _sarif_scanner_rule(f: Finding) -> dict:
+    controls = ", ".join(f.control_ids) or "not mapped yet"
+    title = f.title or f.rule_id
+    rule = {
+        "id": f.rule_id,
+        "name": re.sub(r"[^A-Za-z0-9]+", "", title.title())[:100] or f.rule_id,
+        "shortDescription": {"text": title},
+        "fullDescription": {"text": f"{title}. Reported by {f.tool}. Controls: {controls}."},
+        "help": {"text": f"{title}. Reported by {f.tool}. Mapped controls: {controls}."},
+        "defaultConfiguration": {"level": SARIF_LEVEL[f.severity]},
+        "properties": {
+            "tags": ["security", "terraform", str(f.tool), *f.control_ids],
+            "security-severity": SECURITY_SEVERITY[f.severity],
+            "precision": "high",
+        },
+    }
+    if f.url:
+        rule["helpUri"] = f.url
+    return rule
 
 
 def _sarif_rule(rule_id: str) -> dict:
@@ -697,7 +860,14 @@ def to_sarif(report: Report, category: str = "cra-guardrail") -> dict:
                         "name": "cra-guardrail",
                         "informationUri": TOOL_URI,
                         "semanticVersion": "0.1.0",
-                        "rules": [_sarif_rule(r) for r in RULES],
+                        "rules": [_sarif_rule(r) for r in RULES]
+                        + list(
+                            {
+                                g.finding.rule_id: _sarif_scanner_rule(g.finding)
+                                for g in report.findings
+                                if g.finding.tool
+                            }.values()
+                        ),
                     }
                 },
                 "automationDetails": {"id": f"{category.strip('/')}/"},

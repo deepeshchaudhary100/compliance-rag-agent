@@ -1,0 +1,198 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-24T20:30:00Z",
+  "ArtifactName": "tests/audit/fixtures/guardrail",
+  "ArtifactType": "filesystem",
+  "Metadata": {
+    "ImageConfig": {
+      "architecture": "",
+      "created": "0001-01-01T00:00:00Z",
+      "os": "",
+      "rootfs": {
+        "type": "",
+        "diff_ids": null
+      },
+      "config": {}
+    }
+  },
+  "Results": [
+    {
+      "Target": "main.tf",
+      "Class": "config",
+      "Type": "terraform",
+      "MisconfSummary": {
+        "Successes": 40,
+        "Failures": 5
+      },
+      "Misconfigurations": [
+        {
+          "Type": "Terraform Security Check",
+          "ID": "GCP-0071",
+          "Title": "SSH Access Is Not Restricted",
+          "Description": "SSH Access Is Not Restricted.",
+          "Message": "SSH Access Is Not Restricted.",
+          "Namespace": "builtin.google.compute",
+          "Query": "data.builtin.google.compute.deny",
+          "Resolution": "Restrict SSH access to known IP addresses",
+          "Severity": "MEDIUM",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-gcp-0071",
+          "References": [
+            "https://avd.aquasec.com/misconfig/avd-gcp-0071"
+          ],
+          "Status": "FAIL",
+          "Layer": {},
+          "CauseMetadata": {
+            "Resource": "google_compute_firewall.ssh_vendor",
+            "Provider": "Google",
+            "Service": "compute",
+            "StartLine": 108,
+            "EndLine": 118,
+            "Code": {
+              "Lines": null
+            }
+          },
+          "AVDID": "AVD-GCP-0071"
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AVD-GCP-0066",
+          "Title": "Cloud Storage buckets should be encrypted with a customer-managed key.",
+          "Description": "Cloud Storage buckets should be encrypted with a customer-managed key..",
+          "Message": "Cloud Storage buckets should be encrypted with a customer-managed key..",
+          "Namespace": "builtin.google.storage",
+          "Query": "data.builtin.google.storage.deny",
+          "Resolution": "Encrypt Cloud Storage buckets using customer-managed keys.",
+          "Severity": "LOW",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-gcp-0066",
+          "References": [
+            "https://avd.aquasec.com/misconfig/avd-gcp-0066"
+          ],
+          "Status": "FAIL",
+          "Layer": {},
+          "CauseMetadata": {
+            "Resource": "google_storage_bucket.reports",
+            "Provider": "Google",
+            "Service": "storage",
+            "StartLine": 94,
+            "EndLine": 99,
+            "Code": {
+              "Lines": null
+            }
+          }
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "GCP-0001",
+          "Title": "Ensure that Cloud Storage bucket is not anonymously or publicly accessible.",
+          "Description": "Ensure that Cloud Storage bucket is not anonymously or publicly accessible..",
+          "Message": "Ensure that Cloud Storage bucket is not anonymously or publicly accessible..",
+          "Namespace": "builtin.google.storage",
+          "Query": "data.builtin.google.storage.deny",
+          "Resolution": "Restrict public access to the bucket.",
+          "Severity": "HIGH",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-gcp-0001",
+          "References": [
+            "https://avd.aquasec.com/misconfig/avd-gcp-0001"
+          ],
+          "Status": "FAIL",
+          "Layer": {},
+          "CauseMetadata": {
+            "Resource": "google_storage_bucket_iam_member.reports_public",
+            "Provider": "Google",
+            "Service": "storage",
+            "StartLine": 120,
+            "EndLine": 124,
+            "Code": {
+              "Lines": null
+            }
+          },
+          "AVDID": "AVD-GCP-0001"
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "GCP-0075",
+          "Title": "Google Compute Subnetwork with Private Google Access Disabled",
+          "Description": "Google Compute Subnetwork with Private Google Access Disabled.",
+          "Message": "Google Compute Subnetwork with Private Google Access Disabled.",
+          "Namespace": "builtin.google.compute",
+          "Query": "data.builtin.google.compute.deny",
+          "Resolution": "Enable Private Google Access",
+          "Severity": "LOW",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-gcp-0075",
+          "References": [
+            "https://avd.aquasec.com/misconfig/avd-gcp-0075"
+          ],
+          "Status": "FAIL",
+          "Layer": {},
+          "CauseMetadata": {
+            "Resource": "google_compute_subnetwork.app",
+            "Provider": "Google",
+            "Service": "compute",
+            "StartLine": 28,
+            "EndLine": 39,
+            "Code": {
+              "Lines": null
+            }
+          },
+          "AVDID": "AVD-GCP-0075"
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "GCP-0031",
+          "Title": "Instances should not have public IP addresses",
+          "Description": "Instances should not have public IP addresses.",
+          "Message": "Instances should not have public IP addresses.",
+          "Namespace": "builtin.google.compute",
+          "Query": "data.builtin.google.compute.deny",
+          "Resolution": "Remove public IP",
+          "Severity": "HIGH",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-gcp-0031",
+          "References": [
+            "https://avd.aquasec.com/misconfig/avd-gcp-0031"
+          ],
+          "Status": "FAIL",
+          "Layer": {},
+          "CauseMetadata": {
+            "Resource": "google_compute_instance.app",
+            "Provider": "Google",
+            "Service": "compute",
+            "StartLine": 60,
+            "EndLine": 92,
+            "Code": {
+              "Lines": null
+            }
+          },
+          "AVDID": "AVD-GCP-0031"
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "GCP-0029",
+          "Title": "VPC flow logs should be enabled for all subnetworks",
+          "Description": "VPC flow logs should be enabled for all subnetworks.",
+          "Message": "VPC flow logs should be enabled for all subnetworks.",
+          "Namespace": "builtin.google.compute",
+          "Query": "data.builtin.google.compute.deny",
+          "Resolution": "See the check's documentation.",
+          "Severity": "LOW",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-gcp-0029",
+          "References": [
+            "https://avd.aquasec.com/misconfig/avd-gcp-0029"
+          ],
+          "Status": "PASS",
+          "Layer": {},
+          "CauseMetadata": {
+            "Resource": "google_compute_subnetwork.app",
+            "Provider": "Google",
+            "Service": "compute",
+            "StartLine": 28,
+            "EndLine": 39,
+            "Code": {
+              "Lines": null
+            }
+          },
+          "AVDID": "AVD-GCP-0029"
+        }
+      ]
+    }
+  ]
+}

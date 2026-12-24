@@ -454,7 +454,28 @@ _FIXERS = {
 }
 
 
+def _scanner_fix(finding: Finding) -> FixProposal:
+    """A Checkov / Trivy finding has no template of ours: point at the block to change."""
+    tool = {"checkov": "Checkov", "trivy": "Trivy"}.get(finding.tool or "", "Scanner")
+    lines = [
+        f"# {tool} {finding.rule_id}: {finding.title or 'failed check'}".replace("\n", " "),
+        f"# Change the block of {finding.resource}".replace("\n", " "),
+    ]
+    if finding.same_as:
+        lines.append(f"# Same problem as native rule {finding.same_as}; audit the plan for its fix")
+    if finding.url and finding.url.startswith("https://"):
+        lines.append(f"# Remediation guide: {finding.url}".replace("\n", " "))
+    return FixProposal(
+        rule_id=finding.rule_id,
+        resource=finding.resource,
+        terraform="\n".join(lines) + "\n",
+        explanation=f"{tool} reported this check; its own documentation describes the fix.",
+    )
+
+
 def propose_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
+    if finding.tool:
+        return _scanner_fix(finding)
     if finding.rule_id in _FIXERS:
         return _FIXERS[finding.rule_id](finding, snapshot)
     match finding.rule_id:

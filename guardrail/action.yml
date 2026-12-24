@@ -12,6 +12,13 @@ inputs:
   plan-json:
     description: Path to `terraform show -json` output (a saved plan, or state).
     required: true
+  scan-results:
+    description: >
+      Optional Checkov (`-o json`) or Trivy (`config -f json`) reports, space-separated paths.
+      Their failed checks are added to the report, mapped to NIST SP 800-53 (and through it
+      CSF 2.0 / ISO 27001) where the mapping is solid; a check that repeats a native finding
+      is folded into it.
+    default: ""
   working-directory:
     description: Root module directory, used to point each finding at its .tf file and line.
     default: "."
@@ -120,6 +127,7 @@ runs:
         VERBOSE: ${{ inputs.verbose }}
         SARIF: ${{ inputs.sarif }}
         SARIF_CATEGORY: ${{ inputs.sarif-category }}
+        SCANS: ${{ inputs.scan-results }}
       run: |
         set -uo pipefail
         report="$RUNNER_TEMP/cra-guardrail.json"
@@ -127,6 +135,7 @@ runs:
         args=(check "$PLAN" --tf-dir "$WORKDIR" --repo-root "$GITHUB_WORKSPACE"
               --fail-on "$FAIL_ON" --json-out "$report" --github
               --sarif-out "$sarif" --sarif-category "$SARIF_CATEGORY")
+        for scan in $SCANS; do args+=(--scan "$scan"); done
         [ "$SARIF" = "true" ] && args+=(--upload-sarif)
         [ "$ONLY_CHANGED" = "true" ] && args+=(--only-changed)
         [ "$COMMENT" = "true" ] || args+=(--no-comment)
