@@ -64,3 +64,47 @@ def test_parsed_text_is_cached_so_a_reindex_does_not_parse_again(tmp_path, monke
     changed, _ = build_chunks(raw, [HTML_SRC], cache_dir=cache)
     assert calls == ["gcp-security.html", "gcp-security.html"]  # a changed file is parsed
     assert changed != first
+
+
+def test_pdf_chunks_know_their_page(tmp_path, monkeypatch):
+    import cra.corpus.ingest as ingest
+
+    pages = [
+        "Front matter",
+        "1. Governance\nThe board approves the IT strategy.",
+        "More on governance.\n2. Access\nAccess is reviewed every quarter.",
+    ]
+    text = "\n".join(pages)
+    starts = [0, len(pages[0]) + 1, len(pages[0]) + len(pages[1]) + 2]
+    monkeypatch.setattr(ingest, "parse_pdf", lambda p: (text, starts))
+    (tmp_path / "rbi-itgrcap.pdf").write_bytes(b"%PDF-1.7")
+    chunks, problems = build_chunks(tmp_path, [PDF_SRC])
+    assert problems == []
+    assert [(c.control_id, c.page) for c in chunks] == [("1", 2), ("2", 3)]
+
+
+def test_pdf_page_offsets_are_cached_with_the_text(tmp_path, monkeypatch):
+    import cra.corpus.ingest as ingest
+
+    raw, cache = tmp_path / "raw", tmp_path / "cache"
+    raw.mkdir()
+    (raw / "rbi-itgrcap.pdf").write_bytes(b"%PDF-1.7")
+    calls = []
+    monkeypatch.setattr(ingest, "parse_pdf", lambda p: calls.append(1) or ("x\n1. A\nbody", [0, 2]))
+    first, _ = build_chunks(raw, [PDF_SRC], cache_dir=cache)
+    again, _ = build_chunks(raw, [PDF_SRC], cache_dir=cache)
+    assert calls == [1] and again == first and first[0].page == 2
+
+
+def test_text_cached_before_page_numbers_is_parsed_again_for_its_pages(tmp_path, monkeypatch):
+    import cra.corpus.ingest as ingest
+
+    raw, cache = tmp_path / "raw", tmp_path / "cache"
+    raw.mkdir()
+    (raw / "rbi-itgrcap.pdf").write_bytes(b"%PDF-1.7")
+    text_file, pages_file = ingest._cached(raw / "rbi-itgrcap.pdf", cache)
+    cache.mkdir()
+    text_file.write_text("x\n1. A\nbody")  # cache from before this change: no .pages.json
+    monkeypatch.setattr(ingest, "parse_pdf", lambda p: ("x\n1. A\nbody", [0, 2]))
+    chunks, _ = build_chunks(raw, [PDF_SRC], cache_dir=cache)
+    assert chunks[0].page == 2 and pages_file.exists()

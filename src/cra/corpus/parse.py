@@ -6,12 +6,22 @@ from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
 
+def parse_pdf(path: Path) -> tuple[str, list[int]]:
+    """A PDF's text (pages joined by newlines, as parse_file gives it) and the offset in
+    that text where each page starts, so a chunk can be linked to its page."""
+    pages = [page.extract_text() or "" for page in PdfReader(str(path)).pages]
+    starts, at = [], 0
+    for text in pages:
+        starts.append(at)
+        at += len(text) + 1
+    return "\n".join(pages), starts
+
+
 def parse_file(path: Path) -> str:
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".pdf":
-        reader = PdfReader(str(path))
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
+        return parse_pdf(path)[0]
     if suffix in {".html", ".htm"}:
         return html_to_text(path.read_text(errors="ignore"))
     return path.read_text(errors="ignore")

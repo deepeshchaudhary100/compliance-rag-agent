@@ -31,3 +31,13 @@ def test_changed_inputs_or_no_stamp_rebuild(tmp_path):
     stamp.write_text(json.dumps(inputs_stamp(sources, raw)))
     (raw / "b.pdf").write_bytes(b"%PDF-1 uploaded")
     assert should_rebuild(sources, raw, stamp) is True
+
+
+def test_a_stamp_from_before_page_numbers_rebuilds_once(tmp_path):
+    sources, raw, stamp = _setup(tmp_path)
+    old = inputs_stamp(sources, raw)
+    old.pop("chunk_version")
+    stamp.write_text(json.dumps(old))
+    assert should_rebuild(sources, raw, stamp) is True
+    stamp.write_text(json.dumps(inputs_stamp(sources, raw)))
+    assert should_rebuild(sources, raw, stamp) is False

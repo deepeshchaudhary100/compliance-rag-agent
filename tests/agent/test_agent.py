@@ -298,3 +298,13 @@ def test_gpt_oss_style_citations_are_read():
         text, cited = _check_citations(raw, retrieved)
         assert cited == ["nist-800-53r5:AC-6:0"], raw
         assert text == "Grant least access [nist-800-53r5:AC-6:0]."
+
+
+def test_citation_carries_a_link_to_the_source(store):
+    agent, _ = _agent(
+        store,
+        [_search("SC-7 boundary protection"), LLMResponse(f"Control inbound traffic [{SC7}].")],
+    )
+    cite = agent.run("How is the boundary protected?").citations[0]
+    assert cite.link.startswith(cite.url) and ":~:text=" in cite.link
+    assert cite.link != "#"

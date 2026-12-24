@@ -30,6 +30,8 @@ class Chunk(BaseModel):
     section: str
     text: str
     url: str
+    # 1-based page of a PDF source where the chunk starts (citations link to it).
+    page: int | None = None
 
 
 def load_sources(path: Path, extra: Path | None = None) -> list[Source]:
