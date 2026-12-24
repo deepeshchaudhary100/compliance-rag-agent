@@ -13,7 +13,7 @@ Everything that makes up the Compliance RAG Agent, layer by layer: the agent and
 | Retrieval | BM25 + dense (ChromaDB, `gemini-embedding-001`), RRF (k = 60), FlashRank reranker | [`retrieval/hybrid.py`](../src/cra/retrieval/hybrid.py), [`index/store.py`](../src/cra/index/store.py) |
 | Models | 10-model chain across Gemini and Groq with per-model cooldowns | [`llm/`](../src/cra/llm), [`docker-compose.yml`](../docker-compose.yml) |
 | Corpus | 24 sources in [`sources.yaml`](../sources.yaml), 11 trusted publishers in [`publishers.yaml`](../publishers.yaml) | [`corpus/`](../src/cra/corpus) |
-| Audit | 22 deterministic GCP rules, Terraform fix drafts | [`audit/`](../src/cra/audit) |
+| Audit | 30 deterministic GCP rules, Checkov and Trivy results mapped to the same frameworks, Terraform fix drafts | [`audit/`](../src/cra/audit) |
 | Guardrail | `cra-audit` CLI and GitHub Action, one-click suggestions, SARIF | [`guardrail/`](../guardrail), [`audit/guardrail.py`](../src/cra/audit/guardrail.py) |
 | Eval | 83-question golden set, 4 injection cases, CI quality gate | [`eval/`](../eval), [`eval/run.py`](../src/cra/eval/run.py) |
 | Ops | 8 systemd timers, 2 path units, a boot unit and a failure-alert template | [`deploy/systemd/`](../deploy/systemd) |
@@ -36,7 +36,7 @@ flowchart LR
     retr --> bm25[("BM25")]
     retr --> chroma[("ChromaDB vectors")]
     retr --> rerank["FlashRank reranker"]
-    agent -->|audit_gcp, propose_fix| rules["22 audit rules + Terraform fix drafts"]
+    agent -->|audit_gcp, propose_fix| rules["30 audit rules, Checkov/Trivy results, Terraform fix drafts"]
     agent -->|map_control| xwalk[("NIST crosswalks")]
     api --> dbs[("SQLite: app, docs, ops")]
     timers["systemd timers: deploy, index, discover, eval, backup, health"] -.-> api
@@ -97,7 +97,7 @@ Timeouts: 45 s for `/api/chat` (the load balancer cuts at 60 s) and 150 s for th
 | Tool | What it does |
 |---|---|
 | `search_controls` | Hybrid search over the indexed standards and, for a signed-in user, their own uploaded documents |
-| `audit_gcp` | Runs the 22 audit rules over the attached snapshot |
+| `audit_gcp` | Runs the 30 audit rules over the attached snapshot, plus any Checkov or Trivy results it carries |
 | `propose_fix` | Drafts a Terraform block for one finding (text only, never applied) |
 | `map_control` | Returns a citable NIST crosswalk entry: SP 800-53 to CSF 2.0 and ISO/IEC 27001:2022 |
 | `web_search` | A separate Gemini call grounded with Google Search for facts the index cannot know; results are cited with their URLs and treated as untrusted data. Off with `WEB_SEARCH_ENABLED=false` |
@@ -151,6 +151,7 @@ The rules are deterministic Python ([`audit/rules.py`](../src/cra/audit/rules.py
 
 - `terraform show -json` of a state or a plan (child modules are read);
 - a Cloud Asset Inventory export (`gcloud asset export --content-type=resource` and `--content-type=iam-policy`, newline-delimited JSON, or `gcloud asset list --format=json`);
+- a Checkov (`-o json`) or Trivy (`config -f json`) report (see [Scanner results](#scanner-results-checkov-and-trivy));
 - this project's own snapshot JSON ([`samples/gcp_snapshot_demo.json`](../samples/gcp_snapshot_demo.json)).
 
 Exports are read as data only and converted to the snapshot form ([`audit/importers.py`](../src/cra/audit/importers.py)); uploads are limited to 2 MB. Control IDs are NIST SP 800-53 Rev. 5, PCI DSS v4.0 where it applies, and the recommendation number in the CIS Google Cloud Platform Foundation Benchmark v3.0.0 (titles are our own wording; the benchmark text is licensed and not included).
@@ -179,6 +180,29 @@ Exports are read as data only and converted to the snapshot form ([`audit/import
 | GCP-SQL-003 | Cloud SQL has a public IP | medium | SC-7, CIS GCP 6.6 |
 | GCP-SQL-004 | Cloud SQL automated backups off | medium | CP-9, CIS GCP 6.7 |
 | GCP-BQ-001 | Publicly accessible BigQuery dataset | high | AC-3, PCI 7.2.1, CIS GCP 7.1 |
+| GCP-BQ-002 | BigQuery dataset without a default customer-managed key | low | SC-12, SC-28, CIS GCP 7.3 |
+| GCP-GCS-003 | Bucket without a customer-managed key | low | SC-12, SC-28 |
+| GCP-SQL-005 | Cloud SQL disk without a customer-managed key | low | SC-12, SC-28 |
+| GCP-KMS-001 | KMS key not rotated within 90 days (symmetric keys only) | medium | SC-12, PCI 3.7.4, CIS GCP 1.10 |
+| GCP-GKE-001 | GKE Workload Identity off | medium | AC-6, IA-5 |
+| GCP-GKE-002 | GKE Shielded nodes off | medium | SI-7 |
+| GCP-GKE-003 | GKE control plane open to the internet (no authorized networks, or 0.0.0.0/0) | high | SC-7, AC-17, PCI 1.3.1 |
+| GCP-GKE-004 | GKE NetworkPolicy enforcement off (Dataplane V2 counts as on) | medium | SC-7, AC-4 |
+
+Autopilot clusters are skipped by GKE-001, 002 and 004, which Autopilot enforces itself. GKE has its own CIS benchmark, which is not cited; the CMEK rules for buckets and Cloud SQL have no CIS GCP recommendation.
+
+### Scanner results (Checkov and Trivy)
+
+[`audit/scanners.py`](../src/cra/audit/scanners.py) reads Checkov and Trivy misconfiguration reports (failed checks only) and [`audit/scanner_map.py`](../src/cra/audit/scanner_map.py) maps them:
+
+| | Checkov GCP checks | Trivy GCP checks |
+|---|---|---|
+| Same test as a native rule (takes its controls and severity; folded into the native finding when a plan is audited too) | 26 | 21 |
+| In a family with a clear NIST home (public access AC-3/AC-6, unrestricted ingress SC-7, customer-managed keys SC-12/SC-28, audit logging AU-2/AU-12, node integrity SI-7, ...) | 129 | 44 |
+| Not mapped (still reported) | 31 | 10 |
+| Total (Checkov 3.4.17, trivy-checks Dec 2026) | 186 | 75 |
+
+CSF 2.0 and ISO 27001 follow from the NIST crosswalk, as for native findings. Scanner findings point at the `.tf` block the scanner named (only files inside the repository) and carry the tool's documentation link instead of a draft fix of ours.
 
 **Fix drafts.** [`audit/fixes.py`](../src/cra/audit/fixes.py) drafts a Terraform block per finding (for example an IAP-only firewall rule or `public_access_prevention = "enforced"`). Snapshot strings are escaped before they are placed in HCL, and CI checks the drafts with `terraform fmt`.
 
@@ -188,7 +212,7 @@ Exports are read as data only and converted to the snapshot form ([`audit/import
 
 The same rules run in a pull request, before `terraform apply`, with no load on the server ([ADR 0014](adr/0014-pr-compliance-guardrail.md)):
 
-- **CLI.** `cra-audit check plan.json` ([`audit/cli.py`](../src/cra/audit/cli.py)) audits `terraform show -json` output on any machine; install with the `[audit]` extra.
+- **CLI.** `cra-audit check plan.json` ([`audit/cli.py`](../src/cra/audit/cli.py)) audits `terraform show -json` output on any machine; install with the `[audit]` extra. `--scan checkov.json` (repeatable) adds Checkov or Trivy results, and a scanner report also works as the only input.
 - **GitHub Action.** [`guardrail/action.yml`](../guardrail/action.yml) posts one summary comment (kept up to date), inline review comments on the changed `resource` blocks, annotations, and fails the check at the chosen severity (`fail-on`: high, medium, low or never). Only resources the plan creates, updates or replaces are reported (`only-changed`).
 - **One-click fixes.** Where the fix changes the flagged lines, the inline comment is a GitHub `suggestion` block the author can commit with one click ([`audit/suggest.py`](../src/cra/audit/suggest.py)); otherwise it carries a draft HCL fix.
 - **SARIF.** A SARIF report is always written and can be uploaded to GitHub code scanning.
@@ -340,7 +364,7 @@ src/cra/
   agent/       tool-calling loop, tool schemas, citation highlight, wiring
   api/         FastAPI app and the static UI (HTML, CSS, JS)
   access/      OAuth sign-in, access requests, approvals, quotas, admin password, TOTP, mailer
-  audit/       snapshot model, importers, 22 rules, fix drafts, guardrail, suggestions, cra-audit CLI
+  audit/       snapshot model, importers, 30 rules, Checkov/Trivy readers, fix drafts, guardrail, cra-audit CLI
   corpus/      fetch, parse, chunk, ingest, discovery, publisher proposals, refresh, reindex
   index/       Chroma + BM25 store
   retrieval/   hybrid search, RRF, reranker, tunable settings

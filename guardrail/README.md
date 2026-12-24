@@ -1,8 +1,9 @@
 # Terraform compliance guardrail (GitHub Action)
 
 Catches GCP misconfigurations at pull-request review instead of after `terraform apply`.
-The action audits a `terraform show -json` plan with the same 22 deterministic rules the
-[compliance agent](../README.md#audit-input-and-rules) runs, and on the pull request it posts:
+The action audits a `terraform show -json` plan with the same 30 deterministic rules the
+[compliance agent](../docs/SYSTEM_OVERVIEW.md#gcp-audit) runs, optionally together with Checkov or
+Trivy reports (`scan-results`), and on the pull request it posts:
 
 - **One summary comment** (updated on every push, never duplicated): each failing rule,
   severity, the Terraform address and the file and line that declare it, NIST SP 800-53 r5,
@@ -62,6 +63,7 @@ jobs:
 | Input | Default | Meaning |
 |---|---|---|
 | `plan-json` | (required) | `terraform show -json` output of a saved plan (or of state). |
+| `scan-results` | (none) | Space-separated Checkov (`-o json`) or Trivy (`config -f json`) reports to add; see [`examples/scanners`](../examples/scanners). |
 | `working-directory` | `.` | Root module directory; local modules (`./`, `../` sources) are followed to find each block's file and line. |
 | `fail-on` | `high` | `high`, `medium`, `low` or `never`. |
 | `only-changed` | `true` | Report only resources the plan creates, updates or replaces, so a PR is not blamed for existing debt. |
@@ -85,14 +87,16 @@ cra-audit check plan.json --format markdown > report.md           # what the PR 
 cra-audit check plan.json --format json --fail-on never           # machine-readable
 cra-audit check plan.json --format sarif > guardrail.sarif        # for any SARIF viewer
 cra-audit fetch-crosswalk crosswalk.json && cra-audit check plan.json --crosswalk crosswalk.json
+cra-audit check plan.json --scan checkov.json --scan trivy.json  # add scanner results
 ```
 
 Exit codes: `0` pass, `1` a finding at or above `--fail-on`, `2` the input is not
-`terraform show -json` output.
+`terraform show -json`, Checkov or Trivy output.
 
 ## Demo
 
-[`examples/guardrail`](../examples/guardrail) is a small GCP stack that is clean on `main`.
+[`examples/guardrail`](../examples/guardrail) is a small GCP stack that is clean on `main` apart from one
+low finding (its bucket uses Google-managed encryption keys, GCP-GCS-003).
 [`guardrail-demo.yml`](../.github/workflows/guardrail-demo.yml) plans it on every pull
 request that touches it, offline (a placeholder token and `-refresh=false`, so no Google
 account is needed and nothing is applied), and runs this action on the plan. Pull requests
@@ -104,7 +108,8 @@ so code scanning has a clean baseline to compare pull requests with.
 
 ## Limits
 
-- GCP only (the `google` provider); other providers' resources are skipped.
+- Native rules are GCP only (the `google` provider); other providers' resources are skipped.
+  Checkov and Trivy results for any provider are reported, mapped only for GCP.
 - Values Terraform only knows after apply (for example a name built from another resource's
   generated id) are not in the plan, so a rule that needs them cannot fire on that plan.
 - Drafted fixes are for a human to review. Only line-level fixes become GitHub suggestions, and

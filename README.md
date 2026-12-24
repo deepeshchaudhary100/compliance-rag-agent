@@ -4,7 +4,7 @@
 [![uptime](https://github.com/deepeshchaudhary100/compliance-rag-agent/actions/workflows/uptime.yml/badge.svg)](https://github.com/deepeshchaudhary100/compliance-rag-agent/actions/workflows/uptime.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**An AI agent that answers compliance questions with checked citations from NIST, PCI DSS and RBI/NPCI rules, audits GCP configurations against 22 deterministic rules, drafts Terraform fixes, and blocks insecure Terraform in pull requests. It runs in production on Oracle Cloud's free tier, behind a load balancer and WAF.**
+**An AI agent that answers compliance questions with checked citations from NIST, PCI DSS and RBI/NPCI rules, audits GCP configurations against 30 deterministic rules plus Checkov and Trivy results, drafts Terraform fixes, and blocks insecure Terraform in pull requests. It runs in production on Oracle Cloud's free tier, behind a load balancer and WAF.**
 
 | | |
 |---|---|
@@ -16,10 +16,11 @@
 
 ## Highlights
 
-- **Grounded answers you can check.** Hybrid retrieval (BM25 + Gemini embeddings, reciprocal rank fusion, then a cross-encoder reranker) over chunks that keep their control IDs (`AC-6`, `PCI 8.3.6`). The agent may cite only chunks it retrieved in the same request; anything else is stripped. Answers not backed by the sources are labelled as general answers.
+- **Grounded answers you can check.** Hybrid retrieval (BM25 + Gemini embeddings, reciprocal rank fusion, then a cross-encoder reranker) over chunks that keep their control IDs (`AC-6`, `PCI 8.3.6`). The agent may cite only chunks it retrieved in the same request; anything else is stripped. Each citation links to the cited page of a PDF, or to the cited sentence of a web page. Answers not backed by the sources are labelled as general answers.
 - **Tool-using agent.** Five tools: `search_controls`, `audit_gcp`, `propose_fix`, `map_control` (NIST CSF 2.0 and ISO 27001 crosswalk) and `web_search` (Gemini grounded with Google Search).
 - **Never down because of one model.** A 10-model chain across Gemini and Groq: when one model is rate-limited or failing it sits out until its provider says it is back, and the next one answers. Every answer's trace names the model that gave it.
 - **Prompt-injection resistant audit.** Findings come from code before the model runs, and any finding the model leaves out is appended. Four injection cases in the eval must pass for CI to go green.
+- **Scanner results with framework mappings.** Checkov and Trivy JSON reports feed the same audit: 155 of Checkov's 186 GCP checks and 65 of Trivy's 75 are mapped to NIST SP 800-53 (and through it CSF 2.0 and ISO 27001), checks that repeat a native rule fold into it, and the rest stay visible as unmapped. See [`examples/scanners`](examples/scanners).
 - **Shift-left guardrail.** `cra-audit` and a GitHub Action audit `terraform show -json` in the CI runner and comment on the PR with mappings, file and line, one-click suggestions and SARIF for code scanning.
 - **Runs itself.** Eight systemd timers on the VM deploy new images, rebuild the index, discover new documents, self-test and tune retrieval, run the eval, back up data and report health, with an email alert when a job fails.
 - **Production edge.** OCI Load Balancer with WAF, VM reachable only from it, SSH only through OCI Bastion, secrets from OCI Vault, Caddy with a strict CSP, a read-only non-root container, and owner-only admin pages with an authenticator-app code.
@@ -89,8 +90,8 @@ No standard or regulation text is stored in this repository. [`sources.yaml`](so
 
 ## Limitations
 
-- The audit reads a snapshot (Terraform state or plan, Cloud Asset Inventory export), not a live GCP project.
-- 22 rules cover part of the CIS GCP benchmark (no logging, KMS, DNS, GKE or org-level checks yet). Control mappings should be reviewed by an assessor before real use.
+- The audit reads a snapshot (Terraform state or plan, Cloud Asset Inventory export, Checkov or Trivy report), not a live GCP project.
+- 30 native rules cover part of the CIS GCP benchmark plus GKE, Cloud KMS and customer-managed keys (no DNS, logging-sink or org-level rules of their own; Checkov or Trivy reports fill much of that gap). Scanner checks are mapped by check family, not one by one against the standards. Control mappings should be reviewed by an assessor before real use.
 - Everything runs on free tiers, so answers slow down or fall back to lighter models when daily quotas run out.
 
 ## License
