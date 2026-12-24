@@ -265,6 +265,17 @@
     gl.viewport(0, 0, canvas.width, canvas.height);
   }
 
+  // Boxes (relative to the hero) that a constellation label must not show through.
+  let blockers = [], labelW = [], frameNo = 0;
+  function measureBlockers(spans) {
+    const box = labelBox.getBoundingClientRect();
+    blockers = [...document.querySelectorAll(".hero .glass-card, .hero-title, .hero-sub, .hero-cta")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top };
+    });
+    labelW = [...spans].map((s) => s.offsetWidth);
+  }
+
   let started = performance.now();
   function frame(now) {
     if (!gl) return;
@@ -308,8 +319,10 @@
     gl.uniform1f(gl.getUniformLocation(progPts, "uDpr"), dpr);
     gl.drawArrays(gl.POINTS, 0, nPts);
 
-    // labels follow their cluster centres
+    // labels follow their cluster centres, and fade out where the copy or a stat card
+    // sits on top of them (measured every 30 frames: the cards move with the parallax)
     const spans = labelBox.children;
+    if (frameNo++ % 30 === 0) measureBlockers(spans);
     clusters.forEach((c, i) => {
       const s = spans[i];
       if (!s) return;
@@ -319,8 +332,10 @@
       const cw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
       const sx = ((cx / cw) * 0.5 + 0.5) * w;
       const sy = (1 - ((cy / cw) * 0.5 + 0.5)) * h;
-      s.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy - 34).toFixed(1)}px, 0) translateX(-50%)`;
-      s.style.opacity = String(Math.max(0.15, Math.min(1, 1.6 - (cw - 4.2) / 2.5)));
+      const ly = sy - 34, half = (labelW[i] || 140) / 2 + 8;
+      const covered = blockers.some((r) => sx + half > r.l && sx - half < r.r && ly + 30 > r.t && ly - 4 < r.b);
+      s.style.transform = `translate3d(${sx.toFixed(1)}px, ${ly.toFixed(1)}px, 0) translateX(-50%)`;
+      s.style.opacity = covered ? "0" : String(Math.max(0.15, Math.min(1, 1.6 - (cw - 4.2) / 2.5)));
     });
 
     if (!reduced && heroVisible && pageVisible) requestAnimationFrame(frame);

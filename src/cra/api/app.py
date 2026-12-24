@@ -1395,7 +1395,9 @@ def create_app(
         )
         learning = _learning_html(settings.data_dir, esc)
         body = (
-            "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Usage</title>"
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<title>Usage</title>"
             "<link rel='stylesheet' href='/static/styles.css'></head><body class='page'>"
             "<p><a href='/admin'>← Admin</a></p>"
             f"<h1>System and infra health</h1>{_infra_html(settings.data_dir, esc)}"

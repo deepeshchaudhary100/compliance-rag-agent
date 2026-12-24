@@ -651,3 +651,12 @@ def test_usage_page_shows_the_vms_infra_snapshot(env, tmp_path):
     snap["generated_at"] = (now - timedelta(hours=2)).isoformat()
     (tmp_path / "ops" / "health.json").write_text(json.dumps(snap))
     assert "snapshot is stale" in admin.get("/admin/usage").text
+
+
+def test_usage_page_is_sized_for_phones(env):
+    _, _, _, app = env
+    admin = TestClient(app, base_url="https://rag.example", headers=ADMIN)
+    page = admin.get("/admin/usage").text
+    assert "<meta name='viewport' content='width=device-width, initial-scale=1'>" in page
+    css = (Path(__file__).resolve().parents[2] / "src/cra/api/static/styles.css").read_text()
+    assert "body.page table { display: block" in css.replace(".doc table, ", "")
