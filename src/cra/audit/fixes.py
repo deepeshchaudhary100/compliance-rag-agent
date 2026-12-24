@@ -448,7 +448,7 @@ def _cmek_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
     label = _ident(finding.resource)
     key_note = [
         "# The service agent of the product needs roles/cloudkms.cryptoKeyEncrypterDecrypter",
-        "# on the key. Changing the key of an existing Cloud SQL instance recreates it.",
+        "# on the key.",
     ]
     match finding.rule_id:
         case "GCP-GCS-003":
@@ -468,6 +468,7 @@ def _cmek_fix(finding: Finding, snapshot: Snapshot) -> FixProposal:
                 ],
             )
             what = "the instance's disk and backups"
+            key_note[-1] = "# on the key. Setting a key on an existing instance recreates it."
         case _:
             body = _block(
                 f'resource "google_bigquery_dataset" "{label}"',
