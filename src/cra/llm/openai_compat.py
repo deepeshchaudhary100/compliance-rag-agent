@@ -65,6 +65,13 @@ def is_retryable(exc: Exception) -> bool:
     return isinstance(exc, httpx.TimeoutException | httpx.TransportError)
 
 
+def is_outage(exc: Exception) -> bool:
+    """A server error or timeout: the next model answers instead of a retry of this one."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in {408, 500, 502, 503, 504}
+    return isinstance(exc, httpx.TimeoutException | httpx.TransportError)
+
+
 def to_openai_messages(messages: list[Message]) -> list[dict[str, Any]]:
     """Convert provider-neutral messages, pairing each tool result with its call's ID."""
     out: list[dict[str, Any]] = []
@@ -233,6 +240,7 @@ class OpenAICompatChat:
                 is_retryable,
                 sleep=self._sleep,
                 retry_after_of=groq_retry_after,
+                fail_fast=is_outage,
             )
         except LLMUnavailable as exc:
             cause = exc.__cause__

@@ -37,6 +37,13 @@ def is_retryable(exc: Exception) -> bool:
     ) or _is_http_transport_error(exc)
 
 
+def is_outage(exc: Exception) -> bool:
+    """A server error or timeout: the next model answers instead of a retry of this one."""
+    if isinstance(exc, errors.APIError):
+        return exc.code in {500, 502, 503, 504}
+    return is_retryable(exc)  # timeouts and transport errors
+
+
 def make_client(settings: Settings, api_version: str | None = None) -> genai.Client:
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is not set")
@@ -242,6 +249,7 @@ class GeminiChat(_LazyClient):
                 is_retryable,
                 give_up=is_daily_quota,
                 retry_after_of=gemini_retry_after,
+                fail_fast=is_outage,
             )
         except errors.APIError as exc:
             if exc.code == 404:

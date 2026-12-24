@@ -74,3 +74,44 @@ def test_a_wait_longer_than_a_few_seconds_hands_over_at_once():
         call_with_retry(fn, lambda e: True, sleep=slept.append, retry_after_of=lambda e: 12.0)
     assert slept == []
     assert info.value.retry_after == 12.0
+
+
+def test_an_outage_hands_over_at_once_without_retrying():
+    """A timeout or 5xx: the next model answers now instead of 3 tries behind a 30 s timeout."""
+
+    class Outage(Exception):
+        pass
+
+    calls, slept = [], []
+
+    def fn():
+        calls.append(1)
+        raise Outage()
+
+    with pytest.raises(LLMUnavailable) as info:
+        call_with_retry(
+            fn,
+            lambda e: True,
+            sleep=slept.append,
+            fail_fast=lambda e: isinstance(e, Outage),
+        )
+    assert calls == [1] and slept == []
+    assert info.value.retry_after is None  # the chain's own cooldown benches it briefly
+
+
+def test_rate_limits_still_retry_when_outages_fail_fast():
+    class Limited(Exception):
+        pass
+
+    calls = []
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 2:
+            raise Limited()
+        return "ok"
+
+    out = call_with_retry(
+        fn, lambda e: True, sleep=lambda s: None, fail_fast=lambda e: not isinstance(e, Limited)
+    )
+    assert out == "ok" and len(calls) == 2
