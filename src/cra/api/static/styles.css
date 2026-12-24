@@ -205,6 +205,9 @@ body.plain { background: var(--bg); }
 .doc h2 { font-size: 1.05rem; margin-top: 1.4rem; }
 .doc table { margin: 1rem 0; }
 .doc form.inline { display: flex; gap: .3rem; align-items: center; }
+/* Admin step buttons sit on the same line as their text. A class, not style='...':
+   the CSP is style-src 'self', which blocks inline style attributes. */
+form.inline-form { display: inline; }
 .doc .meta { margin-top: 0; }
 
 /* My documents */
