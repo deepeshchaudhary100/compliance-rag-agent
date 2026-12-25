@@ -337,7 +337,15 @@ def install(
 
     @app.get("/api/me")
     def me(request: Request):
-        user = session_user(request)
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            # `cra-mcp --check` and scripts test their token here: the account behind it,
+            # whatever its status, so a pending or rejected account is reported, not hidden.
+            user = get_access().user_for_token(token.strip())
+            if user is None:
+                raise HTTPException(401, "Invalid or revoked API token.")
+        else:
+            user = session_user(request)
         payload = {
             "user": None,
             "providers": oauth.providers,
