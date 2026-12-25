@@ -1,11 +1,13 @@
 """MCP server (stdio) so Claude Desktop, Claude Code, Cline or any MCP host can use the agent.
 
     CRA_TOKEN=cra_... CRA_URL=https://rag.vexibit.com cra-mcp
+    CRA_TOKEN=cra_... cra-mcp --check     # test the token and the connection, then exit
 
 The server only calls the public REST API with your personal token: the same access,
 daily limit and audit log as the website. It holds no model keys and no data.
 """
 
+import argparse
 import os
 import sys
 
@@ -22,7 +24,9 @@ def build_server(client: CraClient):
         "compliance-rag-agent",
         instructions=(
             "Cited answers about NIST SP 800-53, PCI DSS, RBI IT and Google Cloud security, "
-            "plus a deterministic GCP misconfiguration audit. Answers are not legal advice."
+            "a deterministic GCP misconfiguration audit (also of Checkov and Trivy reports) "
+            "and NIST's SP 800-53 to CSF 2.0 and ISO/IEC 27001:2022 crosswalk. Only "
+            "ask_compliance uses the daily question limit. Answers are not legal advice."
         ),
     )
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
@@ -45,10 +49,12 @@ def build_server(client: CraClient):
 
     @server.tool(
         description=(
-            "Audit a GCP configuration file (path on this computer): this app's snapshot "
-            "JSON, `terraform show -json` output, or a `gcloud asset` export, for "
-            "misconfigurations mapped to controls, with draft Terraform fixes. Leave the "
-            "path empty to audit the built-in demo snapshot."
+            "Audit a GCP configuration file (path on this computer, up to 2 MB): this app's "
+            "snapshot JSON, `terraform show -json` output, a `gcloud asset` export, or a "
+            "Checkov (`checkov -o json`) or Trivy (`trivy config -f json`) report. Returns "
+            "misconfigurations mapped to SP 800-53 controls and their CSF 2.0 / ISO 27001 "
+            "crosswalk, with draft Terraform fixes. Leave the path empty to audit the "
+            "built-in demo snapshot. Uses no daily question quota."
         ),
         annotations=read_only,
     )
@@ -61,6 +67,29 @@ def build_server(client: CraClient):
     def list_my_documents() -> str:
         return safe(client.list_docs)
 
+    @server.tool(
+        description=(
+            "Map one NIST SP 800-53 Rev. 5 control (for example AC-2, SC-7 or SC-7(4)) to "
+            "NIST CSF 2.0 subcategories and ISO/IEC 27001:2022 clauses and Annex A controls, "
+            "from NIST's published crosswalks. Instant, and uses no daily question quota."
+        ),
+        annotations=read_only,
+    )
+    def map_control(control_id: str) -> str:
+        return safe(client.map_control, control_id)
+
+    @server.tool(
+        description=(
+            "What the agent has indexed: each standard or source with its passage count, "
+            "the number of GCP audit rules, the crosswalk size and the last evaluation "
+            "scores. Call it to see whether a standard is covered before asking about it. "
+            "Uses no daily question quota."
+        ),
+        annotations=read_only,
+    )
+    def list_sources() -> str:
+        return safe(client.stats)
+
     return server
 
 
@@ -71,9 +100,52 @@ def client_from_env() -> CraClient:
     return CraClient(os.environ.get("CRA_URL", DEFAULT_URL), token)
 
 
-def main() -> None:
+def check(client: CraClient, url: str) -> int:
+    """Test the token and the connection the way an MCP host would; 0 when all is well."""
+    print(f"cra-mcp check against {url}")
     try:
-        server = build_server(client_from_env())
+        me = client.me()
+    except CraError as exc:
+        print(f"FAIL: {exc}")
+        return 1
+    user = me.get("user") if isinstance(me, dict) else None
+    if not user:
+        print("FAIL: the server answered but did not recognise the token. Check CRA_URL.")
+        return 1
+    who = user.get("email") or user.get("name") or f"user {user.get('id')}"
+    if user.get("status") != "approved":
+        print(f"FAIL: the token belongs to {who}, whose access is {user.get('status')}.")
+        return 1
+    if user.get("needs_consent"):
+        print(f"FAIL: {who} must sign in on the website to accept the updated Terms.")
+        return 1
+    print(
+        f"OK: token accepted for {who}; {user.get('remaining')} of "
+        f"{user.get('daily_limit')} questions left today."
+    )
+    try:
+        print("OK: " + client.stats().split("\n", 1)[0])
+    except CraError as exc:
+        print(f"WARN: could not read the index numbers: {exc}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="cra-mcp",
+        description="MCP server (stdio) for the compliance RAG agent. Needs CRA_TOKEN.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="test CRA_TOKEN and the connection to CRA_URL, print the result and exit",
+    )
+    args = parser.parse_args(argv)
+    client = client_from_env()
+    if args.check:
+        sys.exit(check(client, os.environ.get("CRA_URL", DEFAULT_URL)))
+    try:
+        server = build_server(client)
     except ImportError:
         sys.exit('Install the MCP extra: pip install "compliance-rag-agent[mcp]"')
     server.run("stdio")

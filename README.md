@@ -41,7 +41,7 @@ Design decisions: [`docs/adr/`](docs/adr) (14 ADRs).
 | LLMs | Gemini API (`google-genai`), OpenAI-compatible APIs over `httpx` (Groq), Gemma as last resort |
 | Retrieval | `rank-bm25`, ChromaDB, `gemini-embedding-001`, reciprocal rank fusion, FlashRank (`ms-marco-MiniLM-L-12-v2`) |
 | Corpus | `pypdf`, BeautifulSoup, YAML source and publisher registries (24 sources, 11 publishers) |
-| Agent integrations | MCP server (`cra-mcp`), GitHub Action and CLI (`cra-audit`), SARIF |
+| Agent integrations | MCP server (`cra-mcp`: cited Q&A, GCP and Checkov/Trivy audit, NIST crosswalk, index stats, `--check` self-test), GitHub Action and CLI (`cra-audit`), SARIF |
 | Data and auth | SQLite, Authlib (Google and GitHub OAuth), itsdangerous signed links, TOTP (Fernet-encrypted secrets), SHA-256 hashed API tokens |
 | Infrastructure | Oracle Cloud (VM, Flexible Load Balancer, WAF, Bastion, Vault, Monitoring, Notifications, Object Storage), Terraform |
 | Runtime and ops | Docker Compose, Caddy, systemd timers and path units, Bash, Resend SMTP |

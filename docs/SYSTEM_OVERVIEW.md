@@ -325,7 +325,7 @@ Actions are pinned to commit SHAs and kept current by Dependabot ([`dependabot.y
 |---|---|---|---|
 | GET | `/healthz` | | `{"status": "ok", "index_ready": bool, "progress": {"embedded", "total"}}` |
 | GET | `/api/examples` | | pre-generated example answers |
-| GET | `/api/me` | | signed-in user, status, quota left, sign-in providers |
+| GET | `/api/me` | | signed-in user (or, with `Authorization: Bearer cra_…`, the token's account), status, quota left, sign-in providers |
 | POST | `/api/access-request` | `{"company", "role", "purpose"}` | `{"status": "pending"}` |
 | POST | `/api/chat` | `{"question": str, "use_demo_snapshot": bool, "snapshot": object}` | answer, citations, `grounded`, findings, fixes, trace, `request_id`, `remaining` |
 | POST | `/api/chat/stream` | same as `/api/chat` | Server-Sent Events: `step` events, then the answer |
@@ -343,7 +343,17 @@ Actions are pinned to commit SHAs and kept current by Dependabot ([`dependabot.y
 
 ## MCP server
 
-`cra-mcp` ([`mcp/server.py`](../src/cra/mcp/server.py)) is a stdio MCP server for Claude Desktop, Claude Code, Cline, Cursor or any MCP host. It only calls the public API with the user's personal token, so access and limits are the same as on the website. Tools: `ask_compliance`, `audit_gcp_snapshot` (a JSON file on the user's computer, or empty for the demo) and `list_my_documents`.
+`cra-mcp` ([`mcp/server.py`](../src/cra/mcp/server.py)) is a stdio MCP server for Claude Desktop, Claude Code, Cline, Cursor or any MCP host. It only calls the public API with the user's personal token, so access and limits are the same as on the website. All five tools are read-only, and only `ask_compliance` uses the daily question limit.
+
+| Tool | Calls | What it returns |
+|---|---|---|
+| `ask_compliance(question)` | `POST /api/chat` | a cited answer from the standards and your uploaded documents |
+| `audit_gcp_snapshot(snapshot_path)` | `POST /api/audit` | findings, their CSF 2.0 / ISO 27001 crosswalk and draft fixes for a local file (this app's snapshot JSON, `terraform show -json`, a `gcloud asset` export, or a Checkov `-o json` / Trivy `config -f json` report), or the demo when empty |
+| `map_control(control_id)` | `GET /api/crosswalk/{control}` | NIST's CSF 2.0 and ISO/IEC 27001:2022 mapping of one SP 800-53 control |
+| `list_sources()` | `GET /api/stats` | each indexed source with its passage count, audit rules, crosswalk size and the last eval scores |
+| `list_my_documents()` | `GET /api/docs` | the documents you uploaded on the website |
+
+`cra-mcp --check` tests the setup and exits: it sends the token to `GET /api/me` and prints whose it is, whether the account is approved and how many questions are left today, then the index numbers, so a wrong token or URL shows up before an MCP host hides the error.
 
 ```json
 {
@@ -355,6 +365,12 @@ Actions are pinned to commit SHAs and kept current by Dependabot ([`dependabot.y
     }
   }
 }
+```
+
+Before adding it to a host, check the token from a terminal:
+
+```bash
+CRA_TOKEN=cra_your_token_here uvx --from "compliance-rag-agent[mcp] @ git+https://github.com/deepeshchaudhary100/compliance-rag-agent" cra-mcp --check
 ```
 
 ## Repository map

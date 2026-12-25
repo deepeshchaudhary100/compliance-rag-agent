@@ -131,3 +131,19 @@ def test_the_ui_uses_only_methods_the_waf_lets_through():
 
     js = (Path(__file__).parents[2] / "src/cra/api/static/app.js").read_text()
     assert not re.search(r'method:\s*"(DELETE|PUT|PATCH)"', js)
+
+
+def test_me_reports_the_account_behind_a_token(env):
+    app, access, signed_in = env
+    c, uid = signed_in()
+    token = c.post("/api/tokens", json={"name": "cra-mcp"}).json()["token"]
+    user = bearer(app, token).get("/api/me").json()["user"]
+    assert user["id"] == uid and user["status"] == "approved" and user["remaining"] == 2
+
+    access.update_user(uid, status="rejected")  # reported, so `cra-mcp --check` can say why
+    assert bearer(app, token).get("/api/me").json()["user"]["status"] == "rejected"
+
+    r = bearer(app, "cra_not_a_real_token").get("/api/me")
+    assert r.status_code == 401 and "revoked" in r.json()["detail"]
+    # The website's own call, with no Authorization header, is unchanged.
+    assert TestClient(app, base_url="https://rag.example").get("/api/me").json()["user"] is None
