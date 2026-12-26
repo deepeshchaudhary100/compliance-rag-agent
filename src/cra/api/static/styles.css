@@ -182,6 +182,7 @@ pre { background: var(--code); color: var(--code-ink); padding: .75rem; border-r
 .account { display: flex; gap: .5rem; align-items: center; font-size: .85rem; }
 .account img { width: 28px; height: 28px; border-radius: 50%; }
 .banner { margin: 1rem 1.5rem 0; padding: .6rem .9rem; border-radius: 8px; font-size: .88rem; border: 1px solid var(--line); background: var(--panel); }
+.banner.info { border-color: var(--accent); background: var(--accent-soft); }
 .banner.warn { border-color: var(--medium); color: var(--medium); }
 .banner.error { border-color: var(--high); color: var(--high); }
 .access { margin: 1rem 1.5rem 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
@@ -216,6 +217,12 @@ form.inline-form { display: inline; }
 .docs-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
   padding: 0.4rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .tokens-head { margin-top: 1.25rem; }
+.token-new { margin: .75rem 0; padding: .8rem 1rem; border: 2px solid var(--accent); border-radius: 8px;
+  background: var(--accent-soft); display: grid; gap: .6rem; }
+.token-new[hidden] { display: none; }
+.token-new .token-value { display: block; padding: .5rem .6rem; border-radius: 6px; background: var(--panel);
+  border: 1px solid var(--line); font-size: .95rem; overflow-wrap: anywhere; user-select: all; }
+.token-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .banner code { overflow-wrap: anywhere; user-select: all; }
 
 .typing .typing-status{margin-left:.5rem;font-size:.85rem;color:var(--muted)}

@@ -776,10 +776,43 @@ $("#token-btn").addEventListener("click", async () => {
     return;
   }
   const data = await r.json();
-  const note = banner("info", "Copy this token now; it will not be shown again: ");
-  note.append(el("code", {}, data.token));
+  showNewToken(data.token);
   renderTokens();
 });
+
+// The new token appears right under the New token button, not in the banner strip at the
+// top of the workbench, which is a full screen above this panel and was never seen.
+function showNewToken(token) {
+  const box = $("#token-new");
+  const code = el("code", { class: "token-value" }, token);
+  const copy = el("button", { type: "button" }, "Copy token");
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(token);
+      copy.textContent = "Copied";
+    } catch {
+      // No clipboard access (an http page or a denied permission): select it for Ctrl+C.
+      getSelection().selectAllChildren(code);
+      copy.textContent = "Press Ctrl+C";
+    }
+    setTimeout(() => (copy.textContent = "Copy token"), 2000);
+  });
+  const done = el("button", { class: "secondary", type: "button" }, "I have saved it");
+  done.addEventListener("click", () => {
+    box.replaceChildren();
+    box.hidden = true;
+  });
+  const actions = el("div", { class: "token-actions" });
+  actions.append(copy, done);
+  box.replaceChildren(
+    el("strong", {}, "Your new token. Copy it now: it is shown only once."),
+    code,
+    actions
+  );
+  box.hidden = false;
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+  copy.focus({ preventScroll: true });
+}
 
 $("#doc-input").addEventListener("change", async (event) => {
   const file = event.target.files[0];
