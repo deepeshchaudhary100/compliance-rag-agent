@@ -254,6 +254,17 @@ def test_check_passes_with_a_good_token(capsys):
     assert seen[0].headers["authorization"] == "Bearer cra_secret"
 
 
+def test_check_says_no_limit_for_an_unlimited_account(capsys):
+    """/api/me sends daily_limit null (and remaining null) for an account with no limit."""
+    from cra.mcp.server import check
+
+    client, _ = make(routes(me_body(daily_limit=None, remaining=None)))
+    assert check(client, "https://rag.example") == 0
+    out = capsys.readouterr().out
+    assert "token accepted for asha@example.com; no daily question limit." in out
+    assert "None" not in out
+
+
 @pytest.mark.parametrize(
     ("me", "message"),
     [

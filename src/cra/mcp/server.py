@@ -119,10 +119,11 @@ def check(client: CraClient, url: str) -> int:
     if user.get("needs_consent"):
         print(f"FAIL: {who} must sign in on the website to accept the updated Terms.")
         return 1
-    print(
-        f"OK: token accepted for {who}; {user.get('remaining')} of "
-        f"{user.get('daily_limit')} questions left today."
-    )
+    if user.get("daily_limit") is None:
+        quota = "no daily question limit"  # the API's null limit means unlimited
+    else:
+        quota = f"{user.get('remaining')} of {user['daily_limit']} questions left today"
+    print(f"OK: token accepted for {who}; {quota}.")
     try:
         print("OK: " + client.stats().split("\n", 1)[0])
     except CraError as exc:

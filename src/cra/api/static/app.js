@@ -756,6 +756,7 @@ async function renderTokens() {
       if (!confirm(`Revoke ${t.name}? Anything using it stops working.`)) return;
       const r = await fetch(`/api/tokens/${t.id}/revoke`, { method: "POST" });
       if (!r.ok) banner("error", await errorText(r));
+      else if ($("#token-new").dataset.tokenId === String(t.id)) clearNewToken();
       renderTokens();
     });
     li.append(del);
@@ -776,14 +777,22 @@ $("#token-btn").addEventListener("click", async () => {
     return;
   }
   const data = await r.json();
-  showNewToken(data.token);
+  showNewToken(data.token, data.id);
   renderTokens();
 });
 
 // The new token appears right under the New token button, not in the banner strip at the
 // top of the workbench, which is a full screen above this panel and was never seen.
-function showNewToken(token) {
+function clearNewToken() {
   const box = $("#token-new");
+  box.replaceChildren();
+  box.hidden = true;
+  delete box.dataset.tokenId;
+}
+
+function showNewToken(token, id) {
+  const box = $("#token-new");
+  box.dataset.tokenId = String(id);
   const code = el("code", { class: "token-value" }, token);
   const copy = el("button", { type: "button" }, "Copy token");
   copy.addEventListener("click", async () => {
@@ -798,10 +807,7 @@ function showNewToken(token) {
     setTimeout(() => (copy.textContent = "Copy token"), 2000);
   });
   const done = el("button", { class: "secondary", type: "button" }, "I have saved it");
-  done.addEventListener("click", () => {
-    box.replaceChildren();
-    box.hidden = true;
-  });
+  done.addEventListener("click", clearNewToken);
   const actions = el("div", { class: "token-actions" });
   actions.append(copy, done);
   box.replaceChildren(
