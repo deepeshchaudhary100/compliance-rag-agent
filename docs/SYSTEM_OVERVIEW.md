@@ -133,9 +133,9 @@ Gemini does not allow search grounding and function calling in one request, whic
   | 2 | Gemini | `gemini-3.8-flash` |
   | 3 | Gemini | `gemini-3.6-flash` |
   | 4 | Gemini | `gemini-3-flash-preview` |
-  | 5 | Groq | `openai/gpt-oss-120b` |
-  | 6 | Groq | `qwen/qwen3.8-27b` |
-  | 7 | Gemini | `gemini-3.5-flash-lite` |
+  | 5 | Gemini | `gemini-3.5-flash-lite` |
+  | 6 | Groq | `openai/gpt-oss-120b` |
+  | 7 | Groq | `qwen/qwen3.8-27b` |
   | 8 | Gemini | `gemini-3.1-flash-lite` |
   | 9 | Groq | `openai/gpt-oss-20b` |
   | 10 | Gemini | `gemma-4-31b-it` (no tools: answers from general knowledge, labelled as such) |

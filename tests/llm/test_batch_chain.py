@@ -44,6 +44,13 @@ def test_chat_and_batch_use_every_model_strong_gemini_first():
     assert chat == batch  # no model is held back from chat
 
 
+def test_flash_lite_answers_before_gpt_oss():
+    # Dec 23 and 25 evals: gemini-3.5-flash-lite answered 51 of its 54 answerable questions,
+    # gpt-oss-120b 38 of 60 (the rest were "I don't know"), and with lower faithfulness.
+    chain = _chain("MODEL_CHAIN")
+    assert chain.index("gemini:gemini-3.5-flash-lite") < chain.index("groq:openai/gpt-oss-120b")
+
+
 def test_for_eval_uses_the_eval_chain():
     s = Settings(
         _env_file=None,
