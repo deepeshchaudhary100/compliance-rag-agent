@@ -147,3 +147,31 @@ def test_me_reports_the_account_behind_a_token(env):
     assert r.status_code == 401 and "revoked" in r.json()["detail"]
     # The website's own call, with no Authorization header, is unchanged.
     assert TestClient(app, base_url="https://rag.example").get("/api/me").json()["user"] is None
+
+
+def test_a_new_token_is_shown_next_to_the_button_with_a_copy_button():
+    """The token used to go to the banner strip above the workbench, a screen above the
+    New token button, so people never saw it (Dec 2026)."""
+    import re
+    from pathlib import Path
+
+    static = Path(__file__).parents[2] / "src/cra/api/static"
+    html = (static / "index.html").read_text()
+    panel = html[html.index('id="docs-panel"') :]
+    panel = panel[: panel.index("</section>")]
+    assert panel.index('id="token-btn"') < panel.index('id="token-new"')
+    assert panel.index('id="token-new"') < panel.index('id="tokens-list"')
+
+    js = (static / "app.js").read_text()
+    handler = js[js.index('$("#token-btn").addEventListener') :]
+    handler = handler[: handler.index("\n});")]
+    assert "showNewToken(data.token, data.id)" in handler
+    assert 'banner("info"' not in handler and not re.search(r"banner\([^)]*token", handler)
+    show = js[js.index("function showNewToken") :]
+    show = show[: show.index("\n}\n")]
+    assert '$("#token-new")' in show and "navigator.clipboard.writeText(token)" in show
+    assert "scrollIntoView" in show and "Copy token" in show
+    # Revoking the token that is still on show takes it off the page.
+    revoke = js[js.index("/revoke`") :]
+    revoke = revoke[: revoke.index("renderTokens();")]
+    assert "dataset.tokenId === String(t.id)) clearNewToken()" in revoke
